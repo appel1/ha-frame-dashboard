@@ -1,2 +1,5 @@
 Pillow==13.0.0
 PyYAML>=6.0
+homeassistant==2026.12.3
+samsungtvws[async,encrypted]==3.0.7
+ruff==0.17.8
