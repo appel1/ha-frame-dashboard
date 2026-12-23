@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN
-from .pipeline import async_render_jpeg
+from .controller import DashboardController
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,13 +43,15 @@ def save_preview(image: bytes) -> Path:
     return output
 
 
-def async_register_preview(hass: HomeAssistant) -> None:
+def async_register_preview(
+    hass: HomeAssistant,
+    controller: DashboardController,
+) -> None:
     """Register the preview action."""
 
     async def handle_preview(call: ServiceCall) -> None:
         try:
-            image = await async_render_jpeg(
-                hass,
+            image = await controller.async_render(
                 call.data.get("filename"),
             )
 

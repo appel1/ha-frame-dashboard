@@ -8,14 +8,15 @@ import yaml
 
 from homeassistant.core import HomeAssistant
 
-from .backgrounds import select_background
+from .backgrounds import (
+    DEFAULT_BACKGROUND_DIR,
+    select_background,
+)
 from .config import parse_dashboard
 from .renderer import render
 from .templates import async_render_dashboard
 
 _LOGGER = logging.getLogger(__name__)
-
-BACKGROUND_DIR = Path("/media/frame_dashboard")
 
 
 def load_config(config_path: Path) -> dict:
@@ -27,10 +28,17 @@ def load_config(config_path: Path) -> dict:
 def render_jpeg(
     config: dict,
     filename: str | None = None,
+    directory: Path = DEFAULT_BACKGROUND_DIR,
+    recursive: bool = False,
 ) -> bytes:
     """Render a dashboard as JPEG data."""
     dashboard = parse_dashboard(config)
-    source = select_background(BACKGROUND_DIR, filename)
+
+    source = select_background(
+        directory,
+        filename,
+        recursive,
+    )
 
     _LOGGER.debug("Rendering dashboard using %s", source)
 
@@ -49,6 +57,8 @@ def render_jpeg(
 async def async_render_jpeg(
     hass: HomeAssistant,
     filename: str | None = None,
+    directory: Path = DEFAULT_BACKGROUND_DIR,
+    recursive: bool = False,
 ) -> bytes:
     """Resolve templates and render a dashboard."""
     config_path = Path(
@@ -66,4 +76,6 @@ async def async_render_jpeg(
         render_jpeg,
         config,
         filename,
+        directory,
+        recursive,
     )

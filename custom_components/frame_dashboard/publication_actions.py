@@ -6,14 +6,10 @@ import logging
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN
-from .pipeline import async_render_jpeg
-from .publisher import Publisher
-from .storage import PublicationStorage
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -23,21 +19,15 @@ def async_register_publication_actions(
     entry: ConfigEntry,
 ) -> None:
     """Register dashboard publication actions."""
-    storage = PublicationStorage(hass, entry.entry_id)
-
-    publisher = Publisher(
-        hass,
-        entry.data[CONF_HOST],
-        storage,
-    )
+    controller = entry.runtime_data
+    publisher = controller.publisher
 
     action_lock = asyncio.Lock()
 
     async def handle_publish(call: ServiceCall) -> None:
         async with action_lock:
             try:
-                image = await async_render_jpeg(
-                    hass,
+                image = await controller.async_render(
                     call.data.get("filename"),
                 )
 

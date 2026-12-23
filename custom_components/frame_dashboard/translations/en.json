@@ -12,5 +12,48 @@
     "abort": {
       "already_configured": "This TV is already configured."
     }
+  },
+  "entity": {
+    "select": {
+      "image_mode": {
+        "name": "Image selection mode",
+        "state": {
+          "fixed": "Fixed",
+          "random": "Random",
+          "sequential": "Sequential"
+        }
+      },
+      "background": {
+        "name": "Background image"
+      }
+    },
+    "number": {
+      "rotation_interval": {
+        "name": "Image rotation interval"
+      },
+      "refresh_interval": {
+        "name": "Information refresh interval"
+      }
+    },
+    "button": {
+      "refresh_images": {
+        "name": "Refresh image library"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Background library",
+        "description": "Configure the directory containing background images.",
+        "data": {
+          "background_directory": "Image directory",
+          "include_subdirectories": "Include subdirectories"
+        }
+      }
+    },
+    "error": {
+      "invalid_directory": "Select a readable directory under /media."
+    }
   }
 }

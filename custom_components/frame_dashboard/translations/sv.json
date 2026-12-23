@@ -12,5 +12,48 @@
     "abort": {
       "already_configured": "Den här TV:n är redan konfigurerad."
     }
+  },
+  "entity": {
+    "select": {
+      "image_mode": {
+        "name": "Bildvalsstrategi",
+        "state": {
+          "fixed": "Fast bild",
+          "random": "Slumpmässig",
+          "sequential": "I ordning"
+        }
+      },
+      "background": {
+        "name": "Bakgrundsbild"
+      }
+    },
+    "number": {
+      "rotation_interval": {
+        "name": "Bildrotationsintervall"
+      },
+      "refresh_interval": {
+        "name": "Informationsuppdateringsintervall"
+      }
+    },
+    "button": {
+      "refresh_images": {
+        "name": "Läs in bildbibliotek"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Bildbibliotek",
+        "description": "Ange katalogen som innehåller bakgrundsbilderna.",
+        "data": {
+          "background_directory": "Bildkatalog",
+          "include_subdirectories": "Inkludera undermappar"
+        }
+      }
+    },
+    "error": {
+      "invalid_directory": "Ange en läsbar katalog under /media."
+    }
   }
 }

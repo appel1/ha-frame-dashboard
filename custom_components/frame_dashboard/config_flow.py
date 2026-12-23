@@ -9,6 +9,7 @@ from homeassistant.const import CONF_HOST
 from homeassistant.config_entries import ConfigFlowResult
 
 from .const import DOMAIN
+from .options import FrameDashboardOptionsFlow
 
 
 class FrameDashboardConfigFlow(
@@ -17,6 +18,12 @@ class FrameDashboardConfigFlow(
     """Handle a config flow for Frame Dashboard."""
 
     VERSION = 1
+
+    @staticmethod
+    def async_get_options_flow(
+        config_entry: config_entries.ConfigEntry,
+    ) -> FrameDashboardOptionsFlow:
+        return FrameDashboardOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
