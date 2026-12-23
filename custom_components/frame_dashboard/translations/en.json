@@ -38,6 +38,23 @@
     "button": {
       "refresh_images": {
         "name": "Refresh image library"
+      },
+      "refresh_dashboard": {
+        "name": "Refresh dashboard"
+      },
+      "next_image": {
+        "name": "Next image"
+      },
+      "preview": {
+        "name": "Generate preview"
+      },
+      "restore": {
+        "name": "Restore artwork"
+      }
+    },
+    "switch": {
+      "enabled": {
+        "name": "Enable dashboard"
       }
     }
   },

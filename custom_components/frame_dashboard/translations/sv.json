@@ -38,6 +38,23 @@
     "button": {
       "refresh_images": {
         "name": "Läs in bildbibliotek"
+      },
+      "refresh_dashboard": {
+        "name": "Uppdatera dashboard"
+      },
+      "next_image": {
+        "name": "Nästa bild"
+      },
+      "preview": {
+        "name": "Generera förhandsvisning"
+      },
+      "restore": {
+        "name": "Återställ konstverk"
+      }
+    },
+    "switch": {
+      "enabled": {
+        "name": "Aktivera dashboard"
       }
     }
   },

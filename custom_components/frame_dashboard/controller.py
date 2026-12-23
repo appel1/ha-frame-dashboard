@@ -7,6 +7,7 @@ from pathlib import Path
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .backgrounds import (
@@ -19,6 +20,8 @@ from .const import (
     CONF_INCLUDE_SUBDIRECTORIES,
     DOMAIN,
 )
+from .art_client import ArtModeError
+from .image_selection import choose_image
 from .pipeline import async_render_jpeg
 from .publisher import Publisher
 from .settings import DashboardSettings, SettingsStorage
@@ -54,6 +57,7 @@ class DashboardController:
         self.publisher = publisher
         self._storage = storage
         self._lock = asyncio.Lock()
+        self._action_lock = asyncio.Lock()
 
         self.signal = f"{DOMAIN}_{entry.entry_id}_updated"
 
@@ -131,3 +135,86 @@ class DashboardController:
             self.background_directory,
             self.include_subdirectories,
         )
+
+    async def _async_publish(
+        self,
+        filename: str | None = None,
+        *,
+        advance: bool = False,
+    ) -> None:
+        """Render and publish a selected background."""
+        if filename is None:
+            filename = choose_image(
+                self.images,
+                self.settings,
+                advance=advance,
+            )
+
+        try:
+            image = await self.async_render(filename)
+            await self.publisher.async_publish(image)
+
+        except (HomeAssistantError, ArtModeError):
+            raise
+
+        except Exception as err:
+            raise HomeAssistantError(
+                f"Dashboard publication failed: {err}"
+            ) from err
+
+        await self.async_update_settings(
+            current_image=filename,
+        )
+
+    async def async_publish(
+        self,
+        filename: str | None = None,
+    ) -> None:
+        """Publish or refresh the dashboard."""
+        async with self._action_lock:
+            await self._async_publish(filename)
+
+    async def async_next_image(self) -> None:
+        """Advance to the next background image."""
+        async with self._action_lock:
+            await self._async_publish(advance=True)
+
+    async def async_restore(self) -> None:
+        """Restore the original artwork."""
+        async with self._action_lock:
+            await self.publisher.async_restore()
+
+    async def async_preview(self) -> bytes:
+        """Render a preview without changing the TV."""
+        filename = choose_image(
+            self.images,
+            self.settings,
+        )
+
+        return await self.async_render(filename)
+
+    async def async_set_enabled(self, enabled: bool) -> None:
+        """Enable or disable the dashboard."""
+        async with self._action_lock:
+            if enabled:
+                try:
+                    await self._async_publish()
+
+                except ArtModeError:
+                    _LOGGER.info(
+                        "Dashboard enabled while TV is not in Art Mode"
+                    )
+
+                await self.async_update_settings(enabled=True)
+
+            else:
+                await self.async_update_settings(enabled=False)
+
+                if self.settings.restore_on_disable:
+                    try:
+                        await self.publisher.async_restore()
+
+                    except ArtModeError:
+                        _LOGGER.info(
+                            "Cannot restore artwork outside Art Mode"
+                        )

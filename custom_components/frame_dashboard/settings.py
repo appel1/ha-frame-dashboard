@@ -20,6 +20,7 @@ class DashboardSettings:
     enabled: bool = False
     image_mode: ImageMode = "random"
     selected_image: str | None = None
+    current_image: str | None = None
     rotation_interval: int = 60
     refresh_interval: int = 5
     restore_on_disable: bool = True

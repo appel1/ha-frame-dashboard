@@ -51,9 +51,12 @@ def async_register_preview(
 
     async def handle_preview(call: ServiceCall) -> None:
         try:
-            image = await controller.async_render(
-                call.data.get("filename"),
-            )
+            filename = call.data.get("filename")
+
+            if filename is None:
+                image = await controller.async_preview()
+            else:
+                image = await controller.async_render(filename)
 
             output = await hass.async_add_executor_job(
                 save_preview,

@@ -23,6 +23,7 @@ PLATFORMS = [
     Platform.SELECT,
     Platform.NUMBER,
     Platform.BUTTON,
+    Platform.SWITCH,
 ]
 
 type FrameDashboardConfigEntry = ConfigEntry[DashboardController]

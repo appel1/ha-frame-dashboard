@@ -1,6 +1,5 @@
 """Home Assistant dashboard publication actions."""
 
-import asyncio
 import logging
 
 import voluptuous as vol
@@ -20,41 +19,34 @@ def async_register_publication_actions(
 ) -> None:
     """Register dashboard publication actions."""
     controller = entry.runtime_data
-    publisher = controller.publisher
-
-    action_lock = asyncio.Lock()
 
     async def handle_publish(call: ServiceCall) -> None:
-        async with action_lock:
-            try:
-                image = await controller.async_render(
-                    call.data.get("filename"),
-                )
+        try:
+            await controller.async_publish(
+                call.data.get("filename"),
+            )
 
-                await publisher.async_publish(image)
+        except HomeAssistantError:
+            raise
 
-            except HomeAssistantError:
-                raise
-
-            except Exception as err:
-                _LOGGER.exception("Dashboard publication failed")
-                raise HomeAssistantError(
-                    f"Dashboard publication failed: {err}"
-                ) from err
+        except Exception as err:
+            _LOGGER.exception("Dashboard publication failed")
+            raise HomeAssistantError(
+                f"Dashboard publication failed: {err}"
+            ) from err
 
     async def handle_restore(call: ServiceCall) -> None:
-        async with action_lock:
-            try:
-                await publisher.async_restore()
+        try:
+            await controller.async_restore()
 
-            except HomeAssistantError:
-                raise
+        except HomeAssistantError:
+            raise
 
-            except Exception as err:
-                _LOGGER.exception("Artwork restoration failed")
-                raise HomeAssistantError(
-                    f"Artwork restoration failed: {err}"
-                ) from err
+        except Exception as err:
+            _LOGGER.exception("Artwork restoration failed")
+            raise HomeAssistantError(
+                f"Artwork restoration failed: {err}"
+            ) from err
 
     hass.services.async_register(
         DOMAIN,
