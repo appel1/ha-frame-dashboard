@@ -110,7 +110,7 @@ async def async_resolve_agenda(
     children = []
     messages = item.get("messages", {})
 
-    for begins, finishes, all_day, summary in events[:max_items]:
+    for begins, _finishes, all_day, summary in events[:max_items]:
         if summary in messages:
             children.append({
                 "type": "icon_text",

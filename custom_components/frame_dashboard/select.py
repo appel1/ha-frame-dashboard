@@ -1,5 +1,7 @@
 """Image selection entities."""
 
+from typing import ClassVar
+
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -24,7 +26,9 @@ async def async_setup_entry(
 class ImageModeSelect(FrameDashboardEntity, SelectEntity):
     """Select the image rotation strategy."""
 
-    _attr_options = ["fixed", "random", "sequential"]
+    _attr_options: ClassVar[list[str]] = [
+        "fixed", "random", "sequential",
+    ]
     _attr_icon = "mdi:image-multiple"
 
     @property

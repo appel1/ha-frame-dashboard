@@ -6,7 +6,6 @@ import tempfile
 from pathlib import Path
 
 import voluptuous as vol
-
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 

@@ -56,6 +56,36 @@
       "enabled": {
         "name": "Enable dashboard"
       }
+    },
+    "sensor": {
+      "status": {
+        "name": "Dashboard status",
+        "state": {
+          "disabled": "Disabled",
+          "waiting_for_tv": "Waiting for TV",
+          "waiting_for_art_mode": "Waiting for Art Mode",
+          "updating": "Updating",
+          "active": "Active",
+          "manual_override": "Manual artwork selected",
+          "restore_pending": "Waiting to restore artwork",
+          "error": "Error"
+        }
+      },
+      "current_image": {
+        "name": "Current background"
+      },
+      "last_update": {
+        "name": "Last update"
+      },
+      "next_update": {
+        "name": "Next update"
+      },
+      "next_rotation": {
+        "name": "Next image rotation"
+      },
+      "last_error": {
+        "name": "Last error"
+      }
     }
   },
   "options": {

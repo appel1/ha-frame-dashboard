@@ -5,14 +5,13 @@ from io import BytesIO
 from pathlib import Path
 
 import yaml
-
 from homeassistant.core import HomeAssistant
 
+from .agenda import async_resolve_agendas
 from .backgrounds import (
     DEFAULT_BACKGROUND_DIR,
     select_background,
 )
-from .agenda import async_resolve_agendas
 from .config import parse_dashboard
 from .renderer import render
 from .templates import async_render_dashboard
@@ -43,16 +42,15 @@ def render_jpeg(
 
     _LOGGER.debug("Rendering dashboard using %s", source)
 
-    with render(source, dashboard) as image:
-        with BytesIO() as buffer:
-            image.save(
-                buffer,
-                format="JPEG",
-                quality=95,
-                subsampling=0,
-            )
+    with render(source, dashboard) as image, BytesIO() as buffer:
+        image.save(
+            buffer,
+            format="JPEG",
+            quality=95,
+            subsampling=0,
+        )
 
-            return buffer.getvalue()
+        return buffer.getvalue()
 
 
 async def async_render_jpeg(

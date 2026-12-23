@@ -1,0 +1,382 @@
+"""Tests for dashboard controller state transitions."""
+
+import sys
+import types
+import unittest
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock
+
+ROOT = (
+    Path(__file__).resolve().parents[1]
+    / "custom_components"
+    / "frame_dashboard"
+)
+
+package = types.ModuleType("frame_dashboard")
+package.__path__ = [str(ROOT)]
+sys.modules.setdefault("frame_dashboard", package)
+
+from frame_dashboard.art_client import ArtModeError
+from frame_dashboard.controller import DashboardController
+from frame_dashboard.publisher import ManualSelectionError
+from frame_dashboard.runtime import DashboardStatus
+from frame_dashboard.settings import DashboardSettings
+
+
+class ControllerTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.hass = Mock()
+        self.entry = Mock()
+        self.entry.entry_id = "test-entry"
+        self.entry.options = {}
+
+        self.publisher = AsyncMock()
+        self.storage = AsyncMock()
+
+        self.controller = DashboardController(
+            self.hass,
+            self.entry,
+            self.publisher,
+            self.storage,
+        )
+
+        self.controller.async_notify = Mock()
+        self.controller.async_render = AsyncMock(
+            return_value=b"dashboard"
+        )
+
+        self.controller.images = (
+            "first.jpg",
+            "second.jpg",
+            "third.jpg",
+        )
+
+        self.controller.settings = DashboardSettings(
+            image_mode="sequential",
+        )
+
+    def configure(self, **changes):
+        self.controller.settings = replace(
+            self.controller.settings,
+            **changes,
+        )
+
+    async def test_disabled_does_not_publish(self):
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_publish.assert_not_awaited()
+        self.publisher.async_restore.assert_not_awaited()
+        self.controller.async_render.assert_not_awaited()
+
+    async def test_enable_publishes_dashboard(self):
+        await self.controller.async_set_enabled(True)
+
+        self.assertTrue(self.controller.settings.enabled)
+        self.assertFalse(
+            self.controller.settings.activation_pending
+        )
+
+        self.publisher.async_publish.assert_awaited_once_with(
+            b"dashboard",
+            only_if_owned=False,
+        )
+
+        self.assertEqual(
+            self.controller.runtime.status,
+            DashboardStatus.ACTIVE,
+        )
+
+    async def test_automatic_publish_requires_owned_image(self):
+        self.configure(enabled=True)
+
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_publish.assert_awaited_once_with(
+            b"dashboard",
+            only_if_owned=True,
+        )
+
+    async def test_manual_selection_pauses_automation(self):
+        self.configure(enabled=True)
+
+        self.publisher.async_publish.side_effect = (
+            ManualSelectionError("Manual artwork")
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.assertTrue(
+            self.controller.settings.manual_override
+        )
+        self.assertEqual(
+            self.controller.runtime.status,
+            DashboardStatus.MANUAL_OVERRIDE,
+        )
+
+        self.publisher.async_publish.reset_mock()
+
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_publish.assert_not_awaited()
+
+    async def test_persisted_manual_override_is_respected(self):
+        self.configure(
+            enabled=True,
+            manual_override=True,
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_publish.assert_not_awaited()
+
+        self.assertEqual(
+            self.controller.runtime.status,
+            DashboardStatus.MANUAL_OVERRIDE,
+        )
+
+    async def test_explicit_publish_resumes_automation(self):
+        self.configure(
+            enabled=True,
+            manual_override=True,
+        )
+
+        await self.controller.async_publish()
+
+        self.assertFalse(
+            self.controller.settings.manual_override
+        )
+
+        self.publisher.async_publish.assert_awaited_once_with(
+            b"dashboard",
+            only_if_owned=False,
+        )
+
+    async def test_refresh_preserves_background(self):
+        rotation = datetime.now(UTC).isoformat()
+
+        self.configure(
+            enabled=True,
+            current_image="second.jpg",
+            last_rotation=rotation,
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.controller.async_render.assert_awaited_once_with(
+            "second.jpg"
+        )
+
+        self.assertEqual(
+            self.controller.settings.last_rotation,
+            rotation,
+        )
+
+    async def test_due_rotation_advances_background(self):
+        self.configure(
+            enabled=True,
+            current_image="first.jpg",
+            last_rotation=(
+                datetime.now(UTC) - timedelta(hours=2)
+            ).isoformat(),
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.controller.async_render.assert_awaited_once_with(
+            "second.jpg"
+        )
+
+        self.assertEqual(
+            self.controller.settings.current_image,
+            "second.jpg",
+        )
+
+    async def test_fixed_mode_does_not_rotate(self):
+        self.configure(
+            enabled=True,
+            image_mode="fixed",
+            selected_image="third.jpg",
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.controller.async_render.assert_awaited_once_with(
+            "third.jpg"
+        )
+
+        self.assertIsNone(
+            self.controller.runtime.next_rotation
+        )
+
+    async def test_art_mode_unavailable(self):
+        self.configure(enabled=True)
+
+        self.publisher.async_publish.side_effect = (
+            ArtModeError("Not in Art Mode")
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.assertEqual(
+            self.controller.runtime.status,
+            DashboardStatus.WAITING_FOR_ART_MODE,
+        )
+
+        self.assertIsNone(
+            self.controller.settings.current_image
+        )
+
+    async def test_failed_publication_is_not_retried_immediately(self):
+        self.configure(enabled=True)
+
+        self.publisher.async_publish.side_effect = (
+            OSError("TV unavailable")
+        )
+
+        await self.controller.async_scheduled_update()
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_publish.assert_awaited_once()
+
+    async def test_disable_restores_original(self):
+        self.configure(enabled=True)
+
+        await self.controller.async_set_enabled(False)
+
+        self.publisher.async_restore.assert_awaited_once()
+
+        self.assertFalse(self.controller.settings.enabled)
+        self.assertFalse(
+            self.controller.settings.restore_pending
+        )
+
+    async def test_disable_without_restore(self):
+        self.configure(
+            enabled=True,
+            restore_on_disable=False,
+        )
+
+        await self.controller.async_set_enabled(False)
+
+        self.publisher.async_restore.assert_not_awaited()
+        self.assertFalse(self.controller.settings.enabled)
+
+    async def test_restore_is_deferred_until_art_mode(self):
+        self.configure(enabled=True)
+
+        self.publisher.async_restore.side_effect = (
+            ArtModeError("Not in Art Mode")
+        )
+
+        await self.controller.async_set_enabled(False)
+
+        self.assertTrue(
+            self.controller.settings.restore_pending
+        )
+
+        self.assertEqual(
+            self.controller.runtime.status,
+            DashboardStatus.RESTORE_PENDING,
+        )
+
+        self.publisher.async_restore.side_effect = None
+
+        self.controller._last_attempt = (
+            datetime.now(UTC) - timedelta(minutes=2)
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.assertFalse(
+            self.controller.settings.restore_pending
+        )
+
+        self.assertEqual(
+            self.publisher.async_restore.await_count,
+            2,
+        )
+
+    async def test_preview_does_not_modify_tv_or_settings(self):
+        before = self.controller.settings
+
+        result = await self.controller.async_preview()
+
+        self.assertEqual(result, b"dashboard")
+        self.assertEqual(self.controller.settings, before)
+
+        self.publisher.async_publish.assert_not_awaited()
+        self.publisher.async_restore.assert_not_awaited()
+        self.storage.async_save.assert_not_awaited()
+
+    async def test_scheduled_update_skips_busy_controller(self):
+        self.configure(enabled=True)
+
+        async with self.controller._action_lock:
+            await self.controller.async_scheduled_update()
+
+        self.publisher.async_publish.assert_not_awaited()
+
+    async def test_invalid_rotation_timestamp_is_recovered(self):
+        self.configure(
+            enabled=True,
+            last_rotation="invalid",
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_publish.assert_awaited_once()
+
+    async def test_failed_activation_does_not_leave_permission(self):
+        self.publisher.async_publish.side_effect = (
+            ArtModeError("Not in Art Mode")
+        )
+
+        await self.controller.async_set_enabled(True)
+
+        self.assertFalse(
+            self.controller.settings.activation_pending
+        )
+
+        self.publisher.async_publish.reset_mock()
+        self.publisher.async_publish.side_effect = None
+
+        self.controller._last_attempt = (
+            datetime.now(UTC) - timedelta(minutes=10)
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_publish.assert_awaited_once_with(
+            b"dashboard",
+            only_if_owned=True,
+        )
+
+
+    async def test_persisted_activation_cannot_override_artwork(self):
+        self.configure(
+            enabled=True,
+            activation_pending=True,
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_publish.assert_awaited_once_with(
+            b"dashboard",
+            only_if_owned=True,
+        )
+
+    async def test_naive_rotation_timestamp_is_recovered(self):
+        self.configure(
+            enabled=True,
+            last_rotation="2026-12-23T12:00:00",
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_publish.assert_awaited_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

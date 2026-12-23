@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from homeassistant.config_entries import ConfigEntry
@@ -10,6 +11,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
+from .art_client import ArtModeError
 from .backgrounds import (
     DEFAULT_BACKGROUND_DIR,
     list_backgrounds,
@@ -20,10 +22,11 @@ from .const import (
     CONF_INCLUDE_SUBDIRECTORIES,
     DOMAIN,
 )
-from .art_client import ArtModeError
 from .image_selection import choose_image
 from .pipeline import async_render_jpeg
-from .publisher import Publisher
+from .publisher import ManualSelectionError, Publisher
+from .runtime import DashboardStatus, RuntimeStatus
+from .scheduler import DashboardScheduler, next_rotation_at
 from .settings import DashboardSettings, SettingsStorage
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,6 +66,9 @@ class DashboardController:
 
         self.settings = DashboardSettings()
         self.images: tuple[str, ...] = ()
+        self.runtime = RuntimeStatus()
+        self.scheduler = DashboardScheduler(hass, self)
+        self._last_attempt: datetime | None = None
 
     @property
     def background_directory(self) -> Path:
@@ -94,6 +100,13 @@ class DashboardController:
 
     async def async_update_settings(self, **changes) -> None:
         """Validate, persist and apply settings."""
+
+        if changes.get("enabled") is False:
+            _LOGGER.warning(
+                "Dashboard is being disabled",
+                stack_info=True,
+            )
+
         async with self._lock:
             settings = replace(self.settings, **changes)
 
@@ -136,53 +149,179 @@ class DashboardController:
             self.include_subdirectories,
         )
 
+    @callback
+    def async_set_runtime(self, **changes) -> None:
+        """Update observable runtime state."""
+        runtime = replace(self.runtime, **changes)
+
+        if runtime != self.runtime:
+            self.runtime = runtime
+            self.async_notify()
+
     async def _async_publish(
         self,
         filename: str | None = None,
         *,
         advance: bool = False,
+        automatic: bool = False,
+        allow_takeover: bool = False,
     ) -> None:
         """Render and publish a selected background."""
-        if filename is None:
-            filename = choose_image(
-                self.images,
-                self.settings,
-                advance=advance,
-            )
+        self._last_attempt = datetime.now(UTC)
+
+        self.async_set_runtime(
+            status=DashboardStatus.UPDATING,
+        )
 
         try:
-            image = await self.async_render(filename)
-            await self.publisher.async_publish(image)
+            if filename is None:
+                filename = choose_image(
+                    self.images,
+                    self.settings,
+                    advance=advance,
+                )
 
-        except (HomeAssistantError, ArtModeError):
-            raise
+            image = await self.async_render(filename)
+
+            await self.publisher.async_publish(
+                image,
+                only_if_owned=(
+                    automatic
+                    and self.settings.respect_manual_selection
+                    and not allow_takeover
+                ),
+            )
+
+            now = datetime.now(UTC)
+
+            changes = {
+                "current_image": filename,
+                "activation_pending": False,
+                "manual_override": False,
+            }
+
+            if (
+                filename != self.settings.current_image
+                or self.settings.last_rotation is None
+                or advance
+            ):
+                changes["last_rotation"] = now.isoformat()
+
+            await self.async_update_settings(**changes)
+
+            self.async_set_runtime(
+                status=DashboardStatus.ACTIVE,
+                last_update=now,
+                last_error=None,
+            )
+
+        except ManualSelectionError:
+            await self.async_update_settings(
+                manual_override=True,
+                activation_pending=False,
+            )
+
+            self.async_set_runtime(
+                status=DashboardStatus.MANUAL_OVERRIDE,
+                last_error=None,
+                next_update=None,
+                next_rotation=None,
+            )
+
+            if not automatic:
+                raise
+
+        except ArtModeError:
+            self.async_set_runtime(
+                status=DashboardStatus.WAITING_FOR_ART_MODE,
+                last_error=None,
+            )
+
+            if not automatic:
+                raise
 
         except Exception as err:
-            raise HomeAssistantError(
-                f"Dashboard publication failed: {err}"
-            ) from err
+            self.async_set_runtime(
+                status=DashboardStatus.ERROR,
+                last_error=str(err),
+            )
 
-        await self.async_update_settings(
-            current_image=filename,
-        )
+            if automatic:
+                _LOGGER.debug(
+                    "Automatic publication failed",
+                    exc_info=True,
+                )
+            elif isinstance(err, HomeAssistantError):
+                raise
+            else:
+                raise HomeAssistantError(
+                    f"Dashboard publication failed: {err}"
+                ) from err
 
     async def async_publish(
         self,
         filename: str | None = None,
     ) -> None:
-        """Publish or refresh the dashboard."""
+        """Explicitly publish or resume the dashboard."""
         async with self._action_lock:
             await self._async_publish(filename)
 
+            await self.async_update_settings(
+                restore_pending=False,
+            )
+
     async def async_next_image(self) -> None:
-        """Advance to the next background image."""
+        """Explicitly advance to the next background."""
         async with self._action_lock:
             await self._async_publish(advance=True)
 
-    async def async_restore(self) -> None:
-        """Restore the original artwork."""
-        async with self._action_lock:
+            await self.async_update_settings(
+                restore_pending=False,
+            )
+
+    async def _async_restore(self, *, automatic=False) -> None:
+        """Attempt to restore artwork without losing pending state."""
+        self._last_attempt = datetime.now(UTC)
+
+        try:
             await self.publisher.async_restore()
+
+        except Exception as err:
+            self.async_set_runtime(
+                status=DashboardStatus.RESTORE_PENDING,
+                last_error=(
+                    None if isinstance(err, ArtModeError)
+                    else str(err)
+                ),
+            )
+
+            if not automatic and not isinstance(err, ArtModeError):
+                raise
+
+            return
+
+        await self.async_update_settings(
+            restore_pending=False,
+        )
+
+        self.async_set_runtime(
+            status=DashboardStatus.DISABLED,
+            last_error=None,
+            next_update=None,
+            next_rotation=None,
+        )
+
+    async def async_restore(self) -> None:
+        """Disable automatic updates and restore original artwork."""
+        async with self._action_lock:
+            await self.async_update_settings(
+                enabled=False,
+                activation_pending=False,
+                manual_override=False,
+                restore_pending=True,
+            )
+
+            await self._async_restore()
 
     async def async_preview(self) -> bytes:
         """Render a preview without changing the TV."""
@@ -194,27 +333,102 @@ class DashboardController:
         return await self.async_render(filename)
 
     async def async_set_enabled(self, enabled: bool) -> None:
-        """Enable or disable the dashboard."""
+        """Enable or disable automatic dashboard updates."""
         async with self._action_lock:
             if enabled:
-                try:
-                    await self._async_publish()
+                await self.async_update_settings(
+                    enabled=True,
+                    activation_pending=False,
+                    manual_override=False,
+                    restore_pending=False,
+                )
 
-                except ArtModeError:
-                    _LOGGER.info(
-                        "Dashboard enabled while TV is not in Art Mode"
-                    )
-
-                await self.async_update_settings(enabled=True)
+                await self._async_publish(
+                    automatic=True,
+                    allow_takeover=True,
+                )
 
             else:
-                await self.async_update_settings(enabled=False)
+                await self.async_update_settings(
+                    enabled=False,
+                    activation_pending=False,
+                    manual_override=False,
+                    restore_pending=self.settings.restore_on_disable,
+                )
 
-                if self.settings.restore_on_disable:
-                    try:
-                        await self.publisher.async_restore()
+                if self.settings.restore_pending:
+                    await self._async_restore(automatic=True)
+                else:
+                    self.async_set_runtime(
+                        status=DashboardStatus.DISABLED,
+                        next_update=None,
+                        next_rotation=None,
+                        last_error=None,
+                    )
 
-                    except ArtModeError:
-                        _LOGGER.info(
-                            "Cannot restore artwork outside Art Mode"
-                        )
+    async def async_scheduled_update(self) -> None:
+        """Perform due automatic work."""
+        if self._action_lock.locked():
+            return
+
+        async with self._action_lock:
+            now = datetime.now(UTC)
+            settings = self.settings
+
+            if settings.restore_pending:
+                if (
+                    self._last_attempt is None
+                    or now >= self._last_attempt + timedelta(minutes=1)
+                ):
+                    await self._async_restore(automatic=True)
+
+                return
+
+            if not settings.enabled:
+                return
+
+            if settings.manual_override:
+                self.async_set_runtime(
+                    status=DashboardStatus.MANUAL_OVERRIDE,
+                    next_update=None,
+                    next_rotation=None,
+                )
+                return
+
+            refresh_interval = timedelta(
+                minutes=settings.refresh_interval
+            )
+
+            next_update = (
+                self._last_attempt + refresh_interval
+                if self._last_attempt is not None
+                else now
+            )
+
+            next_rotation = next_rotation_at(settings, now)
+
+            self.async_set_runtime(
+                next_update=next_update,
+                next_rotation=next_rotation,
+            )
+
+            advance = (
+                next_rotation is not None
+                and now >= next_rotation
+            )
+
+            # Avoid rapid retries when a rotation is overdue.
+            if (
+                self._last_attempt is not None
+                and now < self._last_attempt + timedelta(minutes=1)
+            ):
+                return
+
+            if (
+                now >= next_update
+                or advance
+            ):
+                await self._async_publish(
+                    advance=advance,
+                    automatic=True,
+                )

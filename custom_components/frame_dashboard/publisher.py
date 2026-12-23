@@ -62,6 +62,10 @@ def _delete(
         client.delete(content_id)
 
 
+class ManualSelectionError(HomeAssistantError):
+    """The user has selected artwork outside Frame Dashboard."""
+
+
 class Publisher:
     """Manage dashboard artwork for one TV."""
 
@@ -83,11 +87,24 @@ class Publisher:
             *args,
         )
 
-    async def async_publish(self, image: bytes) -> None:
+    async def async_publish(
+        self,
+        image: bytes,
+        *,
+        only_if_owned: bool = False,
+    ) -> None:
         """Publish a rendered dashboard."""
         async with self._lock:
             state = await self._storage.async_load()
             current = await self._run(_current)
+
+            if (
+                only_if_owned
+                and current.content_id not in state.owned_images
+            ):
+                raise ManualSelectionError(
+                    "The current artwork is not owned by Frame Dashboard"
+                )
 
             digest = sha256(image).hexdigest()
 

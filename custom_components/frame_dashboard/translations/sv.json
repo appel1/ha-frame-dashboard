@@ -56,6 +56,36 @@
       "enabled": {
         "name": "Aktivera dashboard"
       }
+    },
+    "sensor": {
+      "status": {
+        "name": "Driftstatus",
+        "state": {
+          "disabled": "Avstängd",
+          "waiting_for_tv": "Väntar på TV",
+          "waiting_for_art_mode": "Väntar på konstläge",
+          "updating": "Uppdaterar",
+          "active": "Aktiv",
+          "manual_override": "Manuellt valt konstverk",
+          "restore_pending": "Väntar på återställning",
+          "error": "Fel"
+        }
+      },
+      "current_image": {
+        "name": "Aktuell bakgrund"
+      },
+      "last_update": {
+        "name": "Senaste uppdatering"
+      },
+      "next_update": {
+        "name": "Nästa uppdatering"
+      },
+      "next_rotation": {
+        "name": "Nästa bildrotation"
+      },
+      "last_error": {
+        "name": "Senaste fel"
+      }
     }
   },
   "options": {

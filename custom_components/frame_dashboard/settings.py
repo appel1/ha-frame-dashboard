@@ -25,6 +25,10 @@ class DashboardSettings:
     refresh_interval: int = 5
     restore_on_disable: bool = True
     respect_manual_selection: bool = True
+    activation_pending: bool = False
+    restore_pending: bool = False
+    manual_override: bool = False
+    last_rotation: str | None = None
 
     def __post_init__(self):
         if self.image_mode not in (
