@@ -73,7 +73,36 @@ class Section:
     items: tuple["Component", ...] = ()
 
 
-Component = Heading | Text | IconText | Divider | Spacer | Section
+@dataclass(frozen=True)
+class Metric:
+    """Prominent value with an optional label and icon."""
+
+    value: str
+    label: str = ""
+    icon: str = ""
+
+
+@dataclass(frozen=True)
+class Notice:
+    """Message with optional supporting information."""
+
+    text: str
+    subtitle: str = ""
+    icon: str = ""
+
+
+@dataclass(frozen=True)
+class Row:
+    """Horizontally arranged components."""
+
+    items: tuple["Component", ...] = ()
+    weights: tuple[float, ...] = ()
+
+
+Component = (
+    Heading | Text | IconText | Divider | Spacer
+    | Section | Metric | Notice | Row
+)
 
 
 @dataclass(frozen=True)

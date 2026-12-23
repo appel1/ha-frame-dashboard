@@ -7,6 +7,9 @@ from .models import (
     Divider,
     Heading,
     IconText,
+    Metric,
+    Notice,
+    Row,
     OverlayOptions,
     Section,
     Spacer,
@@ -36,6 +39,46 @@ def parse_component(data: dict) -> Component:
                 icon=data["icon"],
                 text=data["text"],
             )
+
+        case "metric":
+            return Metric(
+                value=str(data["value"]),
+                label=data.get("label", ""),
+                icon=data.get("icon", ""),
+            )
+
+        case "notice":
+            return Notice(
+                text=data["text"],
+                subtitle=data.get("subtitle", ""),
+                icon=data.get("icon", ""),
+            )
+
+        case "row":
+            items = tuple(
+                parse_component(item)
+                for item in data.get("items", [])
+            )
+
+            weights = tuple(
+                float(weight)
+                for weight in data.get("weights", [])
+            )
+
+            if weights and len(weights) != len(items):
+                raise ValueError(
+                    "Row weights must match the number of items"
+                )
+
+            if any(
+                not 0 < weight < float("inf")
+                for weight in weights
+            ):
+                raise ValueError(
+                    "Row weights must be positive and finite"
+                )
+
+            return Row(items=items, weights=weights)
 
         case "divider":
             return Divider()

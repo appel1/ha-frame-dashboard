@@ -11,6 +11,8 @@ TEMPLATE_FIELDS = (
     "subtitle",
     "title",
     "icon",
+    "value",
+    "label",
 )
 
 
@@ -63,7 +65,29 @@ def async_render_dashboard(
                     item[field] = render_text(item[field])
 
             if "items" in item:
-                item["items"] = render_items(item["items"])
+                if item.get("type") == "row" and item.get("weights"):
+                    children = item["items"]
+                    weights = item["weights"]
+
+                    if len(children) != len(weights):
+                        raise ValueError(
+                            "Row weights must match the number of items"
+                        )
+
+                    visible = []
+                    visible_weights = []
+
+                    for child, weight in zip(children, weights):
+                        rendered = render_items([child])
+
+                        if rendered:
+                            visible.extend(rendered)
+                            visible_weights.append(weight)
+
+                    item["items"] = visible
+                    item["weights"] = visible_weights
+                else:
+                    item["items"] = render_items(item["items"])
 
             resolved.append(item)
 

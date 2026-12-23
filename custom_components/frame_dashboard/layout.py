@@ -1,6 +1,6 @@
 """Measure and arrange dashboard components."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -11,6 +11,9 @@ from .models import (
     Divider,
     Heading,
     IconText,
+    Metric,
+    Notice,
+    Row,
     Section,
     Spacer,
     Text,
@@ -45,6 +48,8 @@ class Icon:
 @dataclass(frozen=True)
 class Separator:
     y: int
+    x: int = 0
+    width: int | None = None
 
 
 @dataclass(frozen=True)
@@ -92,7 +97,13 @@ def has_content(item: Component) -> bool:
         case Text(text=text) | IconText(text=text):
             return bool(text.strip())
 
-        case Section(items=items):
+        case Metric(value=value):
+            return bool(value.strip())
+
+        case Notice(text=text, subtitle=subtitle):
+            return bool(text.strip() or subtitle.strip())
+
+        case Section(items=items) | Row(items=items):
             return any(has_content(child) for child in items)
 
         case _:
@@ -138,13 +149,13 @@ def measure(
 
         match item:
             case Heading(text=text, subtitle=subtitle):
-                add_text(subtitle, 42, "secondary")
+                add_text(subtitle, 34, "secondary")
                 gap(8)
-                add_text(text, 96, bold=True)
+                add_text(text, 76, bold=True)
                 gap(24)
 
             case Text(text=text):
-                add_text(text, 58)
+                add_text(text, 54)
                 gap(12)
 
             case IconText(icon=name, text=text):
@@ -158,12 +169,121 @@ def measure(
                     Icon(name, 0, y + scaled(4), icon_size)
                 )
 
-                add_text(text, 58, indent=indent)
+                add_text(text, 54, indent=indent)
                 gap(12)
+
+            case Metric(value=value, label=label, icon=name):
+                if not has_content(item):
+                    return
+
+                start = y
+                indent = 0
+
+                if name:
+                    icon_size = scaled(64)
+                    indent = icon_size + scaled(20)
+
+                    elements.append(
+                        Icon(name, 0, y + scaled(8), icon_size)
+                    )
+
+                add_text(value, 76, bold=True, indent=indent)
+                add_text(label, 36, "secondary", indent=indent)
+
+                if name:
+                    y = max(y, start + icon_size + scaled(8))
+
+                gap(16)
+
+            case Notice(text=text, subtitle=subtitle, icon=name):
+                if not has_content(item):
+                    return
+
+                start = y
+                indent = 0
+
+                if name:
+                    icon_size = scaled(46)
+                    indent = icon_size + scaled(24)
+
+                    elements.append(
+                        Icon(name, 0, y + scaled(4), icon_size)
+                    )
+
+                add_text(text, 54, indent=indent)
+                add_text(
+                    subtitle,
+                    38,
+                    "secondary",
+                    indent=indent,
+                )
+
+                if name:
+                    y = max(y, start + icon_size + scaled(4))
+
+                gap(16)
+
+            case Row(items=children, weights=weights):
+                columns = [
+                    (child, weight)
+                    for child, weight in zip(
+                        children,
+                        weights or (1.0,) * len(children),
+                    )
+                    if has_content(child)
+                ]
+
+                if not columns:
+                    return
+
+                column_gap = scaled(40)
+                available = width - column_gap * (len(columns) - 1)
+                total_weight = sum(weight for _, weight in columns)
+
+                widths = [
+                    int(available * weight / total_weight)
+                    for _, weight in columns
+                ]
+
+                # Stack vertically if the columns become too narrow.
+                if min(widths) < scaled(320):
+                    for child, _ in columns:
+                        visit(child)
+                    return
+
+                widths[-1] += available - sum(widths)
+
+                offset = 0
+                row_height = 0
+
+                for (child, _), column_width in zip(columns, widths):
+                    child_layout = measure(
+                        (child,),
+                        column_width,
+                        scale,
+                    )
+
+                    for element in child_layout.elements:
+                        elements.append(
+                            replace(
+                                element,
+                                x=element.x + offset,
+                                y=element.y + y,
+                            )
+                        )
+
+                    row_height = max(
+                        row_height,
+                        child_layout.height,
+                    )
+
+                    offset += column_width + column_gap
+
+                y += row_height
 
             case Divider():
                 gap(16)
-                elements.append(Separator(y))
+                elements.append(Separator(y, width=width))
                 gap(24)
 
             case Spacer(size=size):
@@ -178,7 +298,7 @@ def measure(
                     return
 
                 gap(30)
-                add_text(title.upper(), 38, "secondary", True)
+                add_text(title.upper(), 34, "secondary")
                 gap(12)
 
                 for child in children:

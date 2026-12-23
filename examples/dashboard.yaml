@@ -6,17 +6,21 @@ background:
 overlay:
   position: auto
   theme: adaptive
-  opacity: 0.85
+  opacity: 0.88
   font_scale: 1.0
 
 items:
-  - type: heading
-    text: "23 december"
-    subtitle: "Onsdag"
+  - type: row
+    weights: [65, 35]
+    items:
+      - type: heading
+        text: "23 december"
+        subtitle: "ONSDAG · VECKA 52"
 
-  - type: icon_text
-    icon: cloud
-    text: "3°C · Mulet"
+      - type: metric
+        icon: cloud
+        value: "3°"
+        label: "Mulet"
 
   - type: divider
 
@@ -24,27 +28,21 @@ items:
     title: Kalender
     items:
       - type: icon_text
-        icon: clock
+        icon: calendar
         text: "18:00 · Uppesittarkväll"
 
   - type: section
-    title: Hemma
+    title: Att komma ihåg
     items:
-      - type: icon_text
-        icon: check-circle
-        text: "Diskmaskinen är klar"
-
-      - type: icon_text
-        icon: washing-machine
-        text: "Tvättmaskinen är klar"
-
       - type: icon_text
         icon: trash
         text: "Ställ ut kärl 2 ikväll"
 
-  - type: section
-    title: Energi
-    items:
       - type: icon_text
+        icon: check-circle
+        text: "Diskmaskinen är klar"
+
+      - type: notice
         icon: zap
         text: "Billig el efter 22:00"
+        subtitle: "Bra läge att köra torktumlaren"

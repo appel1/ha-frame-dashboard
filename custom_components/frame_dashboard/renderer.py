@@ -84,8 +84,9 @@ def render(
             (0, (height - photo_height) // 2),
         )
 
-        x = photo_width + 100
-        panel_width = width - x - 100
+        available_width = width - photo_width
+        panel_width = min(available_width - 200, 1500)
+        x = photo_width + (available_width - panel_width) // 2
         max_height = height - 160
 
     else:
@@ -95,7 +96,7 @@ def render(
             method=Image.Resampling.LANCZOS,
         )
 
-        panel_width = 1300
+        panel_width = 1200
         max_height = height - 280
 
     # Measure before drawing.
@@ -193,9 +194,13 @@ def render(
             case Separator():
                 draw.line(
                     (
-                        x,
+                        x + element.x,
                         y + element.y,
-                        x + panel_width,
+                        x + element.x + (
+                            element.width
+                            if element.width is not None
+                            else panel_width
+                        ),
                         y + element.y,
                     ),
                     fill=separator,
