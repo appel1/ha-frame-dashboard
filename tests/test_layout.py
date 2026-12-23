@@ -14,8 +14,22 @@ package.__path__ = [
 sys.modules.setdefault("frame_dashboard", package)
 
 from frame_dashboard.config import parse_component
-from frame_dashboard.layout import TextRow, measure
-from frame_dashboard.models import Metric, Notice, Row, Section, Text
+from frame_dashboard.layout import (
+    Icon,
+    Separator,
+    TextRow,
+    element_width,
+    measure,
+)
+from frame_dashboard.models import (
+    Divider,
+    Heading,
+    Metric,
+    Notice,
+    Row,
+    Section,
+    Text,
+)
 
 
 class LayoutTests(unittest.TestCase):
@@ -45,15 +59,15 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(texts[0].y, texts[1].y)
         self.assertGreater(texts[1].x, 600)
 
-    def test_narrow_row_stacks(self):
+    def test_short_content_fits_narrow_row(self):
         row = Row(items=(Text("A"), Text("B")))
 
         layout = measure((row,), 500)
 
         first, second = layout.elements
 
-        self.assertEqual(first.x, second.x)
-        self.assertGreater(second.y, first.y)
+        self.assertLess(first.x, second.x)
+        self.assertEqual(first.y, second.y)
 
     def test_empty_section(self):
         section = Section(
@@ -108,6 +122,141 @@ class LayoutTests(unittest.TestCase):
         ):
             with self.subTest(data=data):
                 parse_component(data)
+
+
+    def test_long_content_stacks(self):
+        row = Row(items=(
+            Text("A"),
+            Text("Information"),
+        ))
+
+        layout = measure((row,), 500)
+
+        texts = [
+            element for element in layout.elements
+            if isinstance(element, TextRow)
+        ]
+
+        self.assertEqual(texts[0].x, texts[1].x)
+        self.assertGreater(texts[1].y, texts[0].y)
+
+    def test_right_aligned_text(self):
+        layout = measure(
+            (Text("Test", align="right"),),
+            800,
+        )
+
+        element = layout.elements[0]
+
+        self.assertEqual(
+            element.x + element_width(element, 800),
+            800,
+        )
+
+    def test_center_aligned_text(self):
+        layout = measure(
+            (Text("Test", align="center"),),
+            800,
+        )
+
+        element = layout.elements[0]
+
+        self.assertEqual(
+            element.x,
+            (800 - element_width(element, 800)) // 2,
+        )
+
+    def test_metric_alignment_preserves_icon_position(self):
+        left = measure(
+            (Metric("4°", "Mulet", "cloud"),),
+            500,
+        )
+
+        right = measure(
+            (Metric("4°", "Mulet", "cloud", align="right"),),
+            500,
+        )
+
+        offsets = {
+            b.x - a.x
+            for a, b in zip(
+                left.elements,
+                right.elements,
+                strict=True,
+            )
+        }
+
+        self.assertEqual(len(offsets), 1)
+        self.assertGreater(offsets.pop(), 0)
+        self.assertIsInstance(right.elements[0], Icon)
+
+    def test_date_and_weather_fit_narrow_panel(self):
+        row = Row(
+            items=(
+                Heading("23 december", "ONSDAG · VECKA 52"),
+                Metric("4°", "Mulet", "cloud", align="right"),
+            ),
+            weights=(65, 35),
+        )
+
+        layout = measure((row,), 800)
+
+        icon = next(
+            element for element in layout.elements
+            if isinstance(element, Icon)
+        )
+
+        self.assertGreater(icon.x, 500)
+        self.assertLess(icon.y, 100)
+
+    def test_trailing_divider_removed(self):
+        layout = measure(
+            (Text("Visible"), Divider(), Metric("")),
+            1200,
+        )
+
+        self.assertFalse(any(
+            isinstance(element, Separator)
+            for element in layout.elements
+        ))
+
+    def test_redundant_dividers_removed(self):
+        layout = measure(
+            (
+                Divider(),
+                Text("First"),
+                Divider(),
+                Metric(""),
+                Divider(),
+                Text("Second"),
+                Divider(),
+            ),
+            1200,
+        )
+
+        separators = [
+            element for element in layout.elements
+            if isinstance(element, Separator)
+        ]
+
+        self.assertEqual(len(separators), 1)
+
+    def test_alignment_configuration(self):
+        item = parse_component({
+            "type": "metric",
+            "value": "4°",
+            "align": "right",
+        })
+
+        self.assertEqual(item.align, "right")
+
+    def test_invalid_alignment(self):
+        with self.assertRaises(ValueError):
+            parse_component({
+                "type": "text",
+                "text": "Test",
+                "align": "invalid",
+            })
 
 
 if __name__ == "__main__":

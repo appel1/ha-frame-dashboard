@@ -36,6 +36,7 @@ class Heading:
 
     text: str
     subtitle: str = ""
+    align: Literal["left", "center", "right"] = "left"
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class Text:
     """Plain text."""
 
     text: str
+    align: Literal["left", "center", "right"] = "left"
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,7 @@ class IconText:
 
     icon: str
     text: str
+    align: Literal["left", "center", "right"] = "left"
 
 
 @dataclass(frozen=True)
@@ -80,6 +83,7 @@ class Metric:
     value: str
     label: str = ""
     icon: str = ""
+    align: Literal["left", "center", "right"] = "left"
 
 
 @dataclass(frozen=True)
@@ -89,6 +93,7 @@ class Notice:
     text: str
     subtitle: str = ""
     icon: str = ""
+    align: Literal["left", "center", "right"] = "left"
 
 
 @dataclass(frozen=True)

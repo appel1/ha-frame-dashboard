@@ -9,8 +9,8 @@ from .models import (
     IconText,
     Metric,
     Notice,
-    Row,
     OverlayOptions,
+    Row,
     Section,
     Spacer,
     Text,
@@ -23,21 +23,27 @@ def parse_component(data: dict) -> Component:
         raise ValueError("Component must be a mapping")
 
     kind = data.get("type")
+    align = data.get("align", "left")
+
+    if align not in ("left", "center", "right"):
+        raise ValueError("Invalid component alignment")
 
     match kind:
         case "heading":
             return Heading(
                 text=data["text"],
                 subtitle=data.get("subtitle", ""),
+                align=align,
             )
 
         case "text":
-            return Text(text=data["text"])
+            return Text(text=data["text"], align=align)
 
         case "icon_text":
             return IconText(
                 icon=data["icon"],
                 text=data["text"],
+                align=align,
             )
 
         case "metric":
@@ -45,6 +51,7 @@ def parse_component(data: dict) -> Component:
                 value=str(data["value"]),
                 label=data.get("label", ""),
                 icon=data.get("icon", ""),
+                align=align,
             )
 
         case "notice":
@@ -52,6 +59,7 @@ def parse_component(data: dict) -> Component:
                 text=data["text"],
                 subtitle=data.get("subtitle", ""),
                 icon=data.get("icon", ""),
+                align=align,
             )
 
         case "row":

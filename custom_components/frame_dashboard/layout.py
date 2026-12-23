@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, replace
 from functools import lru_cache
+from math import ceil
 from pathlib import Path
 
 from PIL import ImageFont
@@ -110,6 +111,118 @@ def has_content(item: Component) -> bool:
             return False
 
 
+
+def element_width(element, width: int) -> int:
+    """Return the horizontal extent of a layout element."""
+    match element:
+        case TextRow():
+            left, _, right, _ = element.font.getbbox(
+                element.text,
+                anchor="lt",
+            )
+            return ceil(max(
+                element.font.getlength(element.text),
+                right,
+                right - left,
+            ))
+
+        case Icon():
+            return element.size
+
+        case Separator():
+            return element.width if element.width is not None else width
+
+
+def align_elements(elements, width: int, alignment: str):
+    """Align a component while preserving its internal arrangement."""
+    if not elements or alignment == "left":
+        return elements
+
+    right = max(
+        element.x + element_width(element, width)
+        for element in elements
+    )
+
+    remaining = max(0, width - right)
+
+    offset = (
+        remaining // 2
+        if alignment == "center"
+        else remaining
+    )
+
+    return [
+        replace(element, x=element.x + offset)
+        for element in elements
+    ]
+
+
+def clean_components(items):
+    """Remove separators that do not separate visible content."""
+    result = []
+    pending = []
+    seen_content = False
+
+    for item in items:
+        if isinstance(item, Divider):
+            if seen_content and not any(
+                isinstance(child, Divider)
+                for child in pending
+            ):
+                pending.append(item)
+
+        elif isinstance(item, Spacer):
+            pending.append(item)
+
+        elif has_content(item):
+            result.extend(pending)
+            pending.clear()
+            result.append(item)
+            seen_content = True
+
+    # Preserve explicit trailing spacing, but not trailing dividers.
+    result.extend(
+        item for item in pending
+        if isinstance(item, Spacer)
+    )
+
+    return result
+
+
+def fits_column(item, width: int, scale: float) -> bool:
+    """Check whether a component fits without breaking words."""
+    if width <= 0:
+        return False
+
+    layout = measure((item,), width, scale)
+
+    if any(
+        element.x + element_width(element, width) > width
+        for element in layout.elements
+    ):
+        return False
+
+    # Compare against a practically unconstrained measurement.
+    # A column may wrap between words, but not split a word.
+    natural = measure((item,), 100_000, scale)
+
+    natural_words = [
+        word
+        for element in natural.elements
+        if isinstance(element, TextRow)
+        for word in element.text.split()
+    ]
+
+    actual_words = [
+        word
+        for element in layout.elements
+        if isinstance(element, TextRow)
+        for word in element.text.split()
+    ]
+
+    return natural_words == actual_words
+
+
 def measure(
     items: tuple[Component, ...],
     width: int,
@@ -145,6 +258,19 @@ def measure(
             y += step
 
     def visit(item):
+        start = len(elements)
+        visit_content(item)
+
+        alignment = getattr(item, "align", "left")
+
+        if alignment != "left":
+            elements[start:] = align_elements(
+                elements[start:],
+                width,
+                alignment,
+            )
+
+    def visit_content(item):
         nonlocal y
 
         match item:
@@ -229,6 +355,7 @@ def measure(
                     for child, weight in zip(
                         children,
                         weights or (1.0,) * len(children),
+                        strict=True,
                     )
                     if has_content(child)
                 ]
@@ -245,18 +372,23 @@ def measure(
                     for _, weight in columns
                 ]
 
-                # Stack vertically if the columns become too narrow.
-                if min(widths) < scaled(320):
+                widths[-1] += available - sum(widths)
+
+                # Stack vertically only when content cannot fit.
+                if not all(
+                    fits_column(child, column_width, scale)
+                    for (child, _), column_width in zip(
+                        columns, widths, strict=True
+                    )
+                ):
                     for child, _ in columns:
                         visit(child)
                     return
 
-                widths[-1] += available - sum(widths)
-
                 offset = 0
                 row_height = 0
 
-                for (child, _), column_width in zip(columns, widths):
+                for (child, _), column_width in zip(columns, widths, strict=True):
                     child_layout = measure(
                         (child,),
                         column_width,
@@ -301,10 +433,10 @@ def measure(
                 add_text(title.upper(), 34, "secondary")
                 gap(12)
 
-                for child in children:
+                for child in clean_components(children):
                     visit(child)
 
-    for item in items:
+    for item in clean_components(items):
         visit(item)
 
     return Layout(tuple(elements), y)

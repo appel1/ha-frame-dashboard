@@ -5,7 +5,6 @@ from copy import deepcopy
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.template import Template
 
-
 TEMPLATE_FIELDS = (
     "text",
     "subtitle",
@@ -77,7 +76,7 @@ def async_render_dashboard(
                     visible = []
                     visible_weights = []
 
-                    for child, weight in zip(children, weights):
+                    for child, weight in zip(children, weights, strict=True):
                         rendered = render_items([child])
 
                         if rendered:

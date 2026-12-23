@@ -194,7 +194,7 @@ def draw_icon(
                 line((13, 16), (10, 20), (14, 20), (11, 24))
 
         case "snowflake":
-            from math import cos, sin, radians
+            from math import cos, radians, sin
 
             for angle in range(0, 360, 60):
                 a = radians(angle)
