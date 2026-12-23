@@ -1,0 +1,61 @@
+background:
+  fit: adaptive
+  max_upscale: 2.0
+  max_crop: 0.10
+
+overlay:
+  position: auto
+  theme: adaptive
+  opacity: 0.85
+  font_scale: 1.0
+
+items:
+  - type: heading
+    text: >-
+      {% set months = [
+        'januari', 'februari', 'mars', 'april',
+        'maj', 'juni', 'juli', 'augusti',
+        'september', 'oktober', 'november', 'december'
+      ] %}
+      {{ now().day }} {{ months[now().month - 1] }}
+    subtitle: >-
+      {% set days = [
+        'Måndag', 'Tisdag', 'Onsdag', 'Torsdag',
+        'Fredag', 'Lördag', 'Söndag'
+      ] %}
+      {{ days[now().weekday()] }} · Vecka {{ now().isocalendar()[1] }}
+
+  - type: icon_text
+    condition: >-
+      {{ state_attr('weather.home', 'temperature') is not none }}
+    icon: >-
+      {{ {
+        'sunny': 'sun',
+        'cloudy': 'cloud',
+        'partlycloudy': 'cloud',
+        'rainy': 'cloud',
+        'snowy': 'cloud'
+      }.get(states('weather.home'), 'cloud') }}
+    text: >-
+      {{ state_attr('weather.home', 'temperature') }} °C ute
+
+  - type: divider
+
+  - type: section
+    title: Hemma
+    items:
+      - type: icon_text
+        icon: thermometer
+        condition: >-
+          {{ has_value('sensor.living_room_temperature') }}
+        text: >-
+          {{ states('sensor.living_room_temperature')
+             | float | round(1) }} °C · Övervåning
+
+      - type: icon_text
+        icon: thermometer
+        condition: >-
+          {{ has_value('sensor.downstairs_temperature') }}
+        text: >-
+          {{ states('sensor.downstairs_temperature')
+             | float | round(1) }} °C · Nedervåning

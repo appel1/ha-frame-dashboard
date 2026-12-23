@@ -15,6 +15,7 @@ from .backgrounds import select_background
 from .config import parse_dashboard
 from .const import DOMAIN
 from .renderer import render
+from .templates import async_render_dashboard
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -22,13 +23,18 @@ BACKGROUND_DIR = Path("/media/frame_dashboard")
 PREVIEW_DIR = Path("/media/frame_dashboard_previews")
 
 
+def load_config(config_path: Path) -> dict:
+    """Read dashboard configuration."""
+    with config_path.open(encoding="utf-8") as file:
+        return yaml.safe_load(file)
+
+
 def generate_preview(
-    config_path: Path,
+    config: dict,
     filename: str | None = None,
 ) -> Path:
     """Render and save a dashboard preview."""
-    with config_path.open(encoding="utf-8") as file:
-        dashboard = parse_dashboard(yaml.safe_load(file))
+    dashboard = parse_dashboard(config)
 
     source = select_background(BACKGROUND_DIR, filename)
 
@@ -72,9 +78,16 @@ def async_register_preview(hass: HomeAssistant) -> None:
 
     async def handle_preview(call: ServiceCall) -> None:
         try:
+            config = await hass.async_add_executor_job(
+                load_config,
+                config_path,
+            )
+
+            config = async_render_dashboard(hass, config)
+
             output = await hass.async_add_executor_job(
                 generate_preview,
-                config_path,
+                config,
                 call.data.get("filename"),
             )
         except Exception as err:

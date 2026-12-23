@@ -56,6 +56,24 @@ def draw_icon(
             circle(12, 12, 9)
             line((7, 12), (10.5, 15.5), (17, 9))
 
+        case "thermometer":
+            line((9, 14), (9, 5))
+            draw.arc(
+                bounds(9, 2, 15, 8),
+                180, 360,
+                fill=color,
+                width=stroke,
+            )
+            line((15, 5), (15, 14))
+            draw.arc(
+                bounds(6, 12, 18, 24),
+                300, 240,
+                fill=color,
+                width=stroke,
+            )
+            line((12, 8), (12, 18))
+            circle(12, 18, 1.5)
+
         case "clock":
             circle(12, 12, 9)
             line((12, 6), (12, 12), (16, 14))
