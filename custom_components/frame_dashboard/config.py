@@ -1,0 +1,110 @@
+"""Parse dashboard configuration into rendering models."""
+
+from .models import (
+    BackgroundOptions,
+    Component,
+    Dashboard,
+    Divider,
+    Heading,
+    IconText,
+    OverlayOptions,
+    Section,
+    Spacer,
+    Text,
+)
+
+
+def parse_component(data: dict) -> Component:
+    """Parse a single dashboard component."""
+    if not isinstance(data, dict):
+        raise ValueError("Component must be a mapping")
+
+    kind = data.get("type")
+
+    match kind:
+        case "heading":
+            return Heading(
+                text=data["text"],
+                subtitle=data.get("subtitle", ""),
+            )
+
+        case "text":
+            return Text(text=data["text"])
+
+        case "icon_text":
+            return IconText(
+                icon=data["icon"],
+                text=data["text"],
+            )
+
+        case "divider":
+            return Divider()
+
+        case "spacer":
+            return Spacer(
+                size=data.get("size", "medium"),
+            )
+
+        case "section":
+            return Section(
+                title=data["title"],
+                items=tuple(
+                    parse_component(item)
+                    for item in data.get("items", [])
+                ),
+            )
+
+        case _:
+            raise ValueError(
+                f"Unknown component type: {kind!r}"
+            )
+
+
+def parse_dashboard(data: dict) -> Dashboard:
+    """Parse a complete dashboard configuration."""
+    if not isinstance(data, dict):
+        raise ValueError("Dashboard must be a mapping")
+
+    background = BackgroundOptions(
+        **data.get("background", {})
+    )
+
+    overlay = OverlayOptions(
+        **data.get("overlay", {})
+    )
+
+    if background.fit not in ("adaptive", "cover"):
+        raise ValueError("Invalid background fit")
+
+    if background.max_upscale <= 0:
+        raise ValueError("max_upscale must be positive")
+
+    if not 0 <= background.max_crop <= 1:
+        raise ValueError("max_crop must be between 0 and 1")
+
+    if not 0 <= overlay.opacity <= 1:
+        raise ValueError("opacity must be between 0 and 1")
+
+    if overlay.font_scale <= 0:
+        raise ValueError("font_scale must be positive")
+
+    if overlay.theme not in ("adaptive", "dark", "light"):
+        raise ValueError("Invalid overlay theme")
+
+    if overlay.position not in (
+        "auto",
+        "top_left",
+        "top_right",
+        "bottom_left",
+        "bottom_right",
+    ):
+        raise ValueError("Invalid overlay position")
+
+    return Dashboard(
+        background=background,
+        overlay=overlay,
+        items=tuple(
+            parse_component(item)
+            for item in data.get("items", [])
+        ),
+    )

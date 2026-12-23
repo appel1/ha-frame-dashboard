@@ -1,0 +1,40 @@
+background:
+  fit: adaptive
+  max_upscale: 2.0
+  max_crop: 0.10
+
+overlay:
+  position: auto
+  theme: adaptive
+  opacity: 0.85
+  font_scale: 1.0
+
+items:
+  - type: heading
+    text: "23 december"
+    subtitle: "Onsdag"
+
+  - type: text
+    text: "3°C · Mulet"
+
+  - type: divider
+
+  - type: section
+    title: Kalender
+    items:
+      - type: text
+        text: "18:00 · Uppesittarkväll"
+
+  - type: section
+    title: Hemma
+    items:
+      - type: text
+        text: "Diskmaskinen är klar"
+      - type: text
+        text: "Ställ ut kärl 2 ikväll"
+
+  - type: section
+    title: Energi
+    items:
+      - type: text
+        text: "Billig el efter 22:00"
