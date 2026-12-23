@@ -31,6 +31,15 @@ class TextRow:
     y: int
     font: ImageFont.FreeTypeFont
     role: str
+    x: int = 0
+
+
+@dataclass(frozen=True)
+class Icon:
+    name: str
+    x: int
+    y: int
+    size: int
 
 
 @dataclass(frozen=True)
@@ -40,7 +49,7 @@ class Separator:
 
 @dataclass(frozen=True)
 class Layout:
-    elements: tuple[TextRow | Separator, ...]
+    elements: tuple[TextRow | Icon | Separator, ...]
     height: int
 
 
@@ -106,7 +115,9 @@ def measure(
         nonlocal y
         y += scaled(value)
 
-    def add_text(text, size, role="primary", bold=False):
+    def add_text(
+        text, size, role="primary", bold=False, indent=0
+    ):
         nonlocal y
 
         if not text.strip():
@@ -116,9 +127,9 @@ def measure(
         ascent, descent = typeface.getmetrics()
         step = ascent + descent + scaled(8)
 
-        for row in wrap_text(text, typeface, width):
+        for row in wrap_text(text, typeface, width - indent):
             elements.append(
-                TextRow(row, y, typeface, role)
+                TextRow(row, y, typeface, role, indent)
             )
             y += step
 
@@ -136,9 +147,18 @@ def measure(
                 add_text(text, 58)
                 gap(12)
 
-            case IconText(text=text):
-                # Icons will be implemented separately.
-                add_text(text, 58)
+            case IconText(icon=name, text=text):
+                if not text.strip():
+                    return
+
+                icon_size = scaled(52)
+                indent = icon_size + scaled(28)
+
+                elements.append(
+                    Icon(name, 0, y + scaled(4), icon_size)
+                )
+
+                add_text(text, 58, indent=indent)
                 gap(12)
 
             case Divider():

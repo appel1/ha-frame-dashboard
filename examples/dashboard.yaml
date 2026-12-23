@@ -14,7 +14,8 @@ items:
     text: "23 december"
     subtitle: "Onsdag"
 
-  - type: text
+  - type: icon_text
+    icon: cloud
     text: "3°C · Mulet"
 
   - type: divider
@@ -22,19 +23,28 @@ items:
   - type: section
     title: Kalender
     items:
-      - type: text
+      - type: icon_text
+        icon: clock
         text: "18:00 · Uppesittarkväll"
 
   - type: section
     title: Hemma
     items:
-      - type: text
+      - type: icon_text
+        icon: check-circle
         text: "Diskmaskinen är klar"
-      - type: text
+
+      - type: icon_text
+        icon: washing-machine
+        text: "Tvättmaskinen är klar"
+
+      - type: icon_text
+        icon: trash
         text: "Ställ ut kärl 2 ikväll"
 
   - type: section
     title: Energi
     items:
-      - type: text
+      - type: icon_text
+        icon: zap
         text: "Billig el efter 22:00"

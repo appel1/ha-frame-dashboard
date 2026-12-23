@@ -4,7 +4,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageOps
 
-from .layout import Separator, TextRow, measure
+from .icons import draw_icon
+from .layout import Icon, Separator, TextRow, measure
 from .models import Dashboard
 
 SIZE = (3840, 2160)
@@ -168,7 +169,7 @@ def render(
         match element:
             case TextRow():
                 draw.text(
-                    (x, y + element.y),
+                    (x + element.x, y + element.y),
                     element.text,
                     font=element.font,
                     fill=(
@@ -177,6 +178,16 @@ def render(
                         else primary
                     ),
                     anchor="lt",
+                )
+
+            case Icon():
+                draw_icon(
+                    draw,
+                    element.name,
+                    x + element.x,
+                    y + element.y,
+                    element.size,
+                    secondary,
                 )
 
             case Separator():
