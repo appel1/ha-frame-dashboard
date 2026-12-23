@@ -52,6 +52,7 @@ def parse_component(data: dict) -> Component:
                 label=data.get("label", ""),
                 icon=data.get("icon", ""),
                 align=align,
+                label_icon=data.get("label_icon", ""),
             )
 
         case "notice":

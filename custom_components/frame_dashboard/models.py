@@ -78,12 +78,13 @@ class Section:
 
 @dataclass(frozen=True)
 class Metric:
-    """Prominent value with an optional label and icon."""
+    """Prominent value with optional icons and label."""
 
     value: str
     label: str = ""
     icon: str = ""
     align: Literal["left", "center", "right"] = "left"
+    label_icon: str = ""
 
 
 @dataclass(frozen=True)

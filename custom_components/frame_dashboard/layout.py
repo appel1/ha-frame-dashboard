@@ -314,7 +314,30 @@ def measure(
                     )
 
                 add_text(value, 76, bold=True, indent=indent)
-                add_text(label, 36, "secondary", indent=indent)
+                if label.strip() and item.label_icon:
+                    label_size = scaled(32)
+                    label_indent = max(
+                        indent,
+                        label_size + scaled(12),
+                    )
+
+                    elements.append(
+                        Icon(
+                            item.label_icon,
+                            label_indent - label_size - scaled(12),
+                            y + scaled(2),
+                            label_size,
+                        )
+                    )
+
+                    add_text(
+                        label,
+                        36,
+                        "secondary",
+                        indent=label_indent,
+                    )
+                else:
+                    add_text(label, 36, "secondary", indent=indent)
 
                 if name:
                     y = max(y, start + icon_size + scaled(8))

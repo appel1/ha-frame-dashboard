@@ -12,6 +12,7 @@ TEMPLATE_FIELDS = (
     "icon",
     "value",
     "label",
+    "label_icon",
 )
 
 

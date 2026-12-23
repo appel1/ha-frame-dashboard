@@ -41,6 +41,62 @@ class LayoutTests(unittest.TestCase):
         )
         self.assertGreater(layout.height, 0)
 
+    def test_metric_label_icon(self):
+        layout = measure(
+            (
+                Metric(
+                    "4°",
+                    "24,0°",
+                    "cloud",
+                    label_icon="house",
+                ),
+            ),
+            500,
+        )
+
+        main_icon, value, label_icon, label = layout.elements
+
+        self.assertIsInstance(label_icon, Icon)
+        self.assertEqual(label_icon.name, "house")
+        self.assertLess(label_icon.size, main_icon.size)
+        self.assertGreater(label_icon.y, main_icon.y)
+        self.assertLessEqual(
+            label_icon.x + label_icon.size,
+            label.x,
+        )
+        self.assertEqual(label.x, value.x)
+        self.assertEqual(label.role, "secondary")
+
+    def test_metric_label_icon_without_main_icon(self):
+        layout = measure(
+            (Metric("4°", "24,0°", label_icon="house"),),
+            500,
+        )
+
+        _, icon, label = layout.elements
+
+        self.assertEqual(icon.name, "house")
+        self.assertLessEqual(icon.x + icon.size, label.x)
+
+    def test_metric_empty_label_hides_label_icon(self):
+        layout = measure(
+            (Metric("4°", label_icon="house"),),
+            500,
+        )
+
+        self.assertEqual(len(layout.elements), 1)
+        self.assertIsInstance(layout.elements[0], TextRow)
+
+    def test_metric_label_icon_configuration(self):
+        item = parse_component({
+            "type": "metric",
+            "value": "4°",
+            "label": "24,0°",
+            "label_icon": "house",
+        })
+
+        self.assertEqual(item.label_icon, "house")
+
     def test_weighted_row(self):
         row = Row(
             items=(Text("Datum"), Text("Väder")),
