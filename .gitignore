@@ -12,3 +12,6 @@ __pycache__/
 # Local rendering files
 /previews/
 /test-images/
+
+# Local configuration
+/local/

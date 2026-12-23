@@ -120,6 +120,128 @@ def draw_icon(
             )
             line((7, 19), (18, 19))
 
+        case "moon":
+            draw.arc(
+                bounds(3, 2, 21, 22),
+                35, 285,
+                fill=color,
+                width=stroke,
+            )
+            draw.arc(
+                bounds(10, -1, 25, 16),
+                35, 190,
+                fill=color,
+                width=stroke,
+            )
+
+        case "cloud-sun":
+            circle(8, 7, 3)
+            line((8, 1), (8, 2))
+            line((2, 7), (3, 7))
+            line((3, 2), (4, 3))
+            line((12, 3), (13, 2))
+
+            draw.arc(
+                bounds(3, 11, 13, 21),
+                90, 270,
+                fill=color,
+                width=stroke,
+            )
+            draw.arc(
+                bounds(8, 6, 20, 18),
+                180, 360,
+                fill=color,
+                width=stroke,
+            )
+            draw.arc(
+                bounds(14, 11, 23, 21),
+                270, 90,
+                fill=color,
+                width=stroke,
+            )
+            line((8, 21), (18.5, 21))
+
+        case "cloud-rain" | "cloud-fog" | "cloud-lightning":
+            draw.arc(
+                bounds(2, 6, 12, 16),
+                90, 270,
+                fill=color,
+                width=stroke,
+            )
+            draw.arc(
+                bounds(6, 1, 18, 13),
+                180, 360,
+                fill=color,
+                width=stroke,
+            )
+            draw.arc(
+                bounds(13, 6, 23, 16),
+                270, 90,
+                fill=color,
+                width=stroke,
+            )
+            line((7, 16), (18, 16))
+
+            if name == "cloud-rain":
+                for px in (7, 13, 19):
+                    line((px, 19), (px - 2, 23))
+
+            elif name == "cloud-fog":
+                line((4, 19), (20, 19))
+                line((7, 23), (17, 23))
+
+            else:
+                line((13, 16), (10, 20), (14, 20), (11, 24))
+
+        case "snowflake":
+            from math import cos, sin, radians
+
+            for angle in range(0, 360, 60):
+                a = radians(angle)
+
+                def polar(radius, direction):
+                    return (
+                        12 + radius * cos(direction),
+                        12 + radius * sin(direction),
+                    )
+
+                line((12, 12), polar(10, a))
+
+                tip = polar(7, a)
+
+                for delta in (-45, 45):
+                    b = a + radians(180 + delta)
+                    line(
+                        tip,
+                        (
+                            tip[0] + 4 * cos(b),
+                            tip[1] + 4 * sin(b),
+                        ),
+                    )
+
+        case "wind":
+            line((2, 7), (17, 7))
+            draw.arc(
+                bounds(14, 1, 20, 7),
+                180, 90,
+                fill=color,
+                width=stroke,
+            )
+            line((2, 12), (20, 12))
+            draw.arc(
+                bounds(17, 6, 23, 12),
+                180, 90,
+                fill=color,
+                width=stroke,
+            )
+            line((4, 17), (14, 17))
+            draw.arc(
+                bounds(11, 17, 17, 23),
+                270, 180,
+                fill=color,
+                width=stroke,
+            )
+
         case "trash" | "trash-2":
             line((3, 6), (21, 6))
             line((9, 6), (9, 3), (15, 3), (15, 6))

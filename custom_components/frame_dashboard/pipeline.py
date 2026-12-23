@@ -12,6 +12,7 @@ from .backgrounds import (
     DEFAULT_BACKGROUND_DIR,
     select_background,
 )
+from .agenda import async_resolve_agendas
 from .config import parse_dashboard
 from .renderer import render
 from .templates import async_render_dashboard
@@ -71,6 +72,7 @@ async def async_render_jpeg(
     )
 
     config = async_render_dashboard(hass, config)
+    config = await async_resolve_agendas(hass, config)
 
     return await hass.async_add_executor_job(
         render_jpeg,
