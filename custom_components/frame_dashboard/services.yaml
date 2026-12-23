@@ -26,3 +26,18 @@ test_cleanup:
       required: true
       selector:
         text:
+
+preview:
+  name: Generate preview
+  description: >
+    Generate a dashboard preview without communicating with the TV.
+  fields:
+    filename:
+      name: Background filename
+      description: >
+        Optional filename of a background image.
+        If omitted, the first available image is used.
+      required: false
+      example: "photo1.jpg"
+      selector:
+        text:

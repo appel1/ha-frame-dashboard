@@ -8,6 +8,10 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 
+from .preview import (
+    async_register_preview,
+    async_unregister_preview,
+)
 from .test_actions import (
     async_register_test_actions,
     async_unregister_test_actions,
@@ -62,6 +66,7 @@ async def async_setup_entry(
         _test_connection, entry.data[CONF_HOST]
     )
     async_register_test_actions(hass, entry.data[CONF_HOST])
+    async_register_preview(hass)
     return True
 
 
@@ -69,5 +74,6 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> bool:
     """Unload a config entry."""
+    async_unregister_preview(hass)
     async_unregister_test_actions(hass)
     return True
