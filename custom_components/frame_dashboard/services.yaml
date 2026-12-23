@@ -1,32 +1,3 @@
-test_upload:
-  name: Upload test image
-  description: Generate and upload a test image to the TV.
-
-test_show:
-  name: Select artwork
-  description: Display an artwork using its content ID.
-  fields:
-    content_id:
-      name: Content ID
-      required: true
-      selector:
-        text:
-    category:
-      name: Category
-      required: false
-      selector:
-        text:
-
-test_cleanup:
-  name: Delete test image
-  description: Delete a previously uploaded test image.
-  fields:
-    content_id:
-      name: Content ID
-      required: true
-      selector:
-        text:
-
 preview:
   name: Generate preview
   description: >
@@ -41,3 +12,25 @@ preview:
       example: "photo1.jpg"
       selector:
         text:
+
+publish:
+  name: Publish dashboard
+  description: >
+    Render and display the dashboard on the TV.
+    The TV must already be in Art Mode.
+  fields:
+    filename:
+      name: Background filename
+      description: >
+        Optional filename of a background image.
+        If omitted, the first available image is used.
+      required: false
+      example: "photo1.jpg"
+      selector:
+        text:
+
+restore:
+  name: Restore artwork
+  description: >
+    Restore the artwork displayed before the dashboard was published.
+    Does nothing if a dashboard image is not currently displayed.

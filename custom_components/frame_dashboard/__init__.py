@@ -12,9 +12,9 @@ from .preview import (
     async_register_preview,
     async_unregister_preview,
 )
-from .test_actions import (
-    async_register_test_actions,
-    async_unregister_test_actions,
+from .publication_actions import (
+    async_register_publication_actions,
+    async_unregister_publication_actions,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -65,8 +65,8 @@ async def async_setup_entry(
     await hass.async_add_executor_job(
         _test_connection, entry.data[CONF_HOST]
     )
-    async_register_test_actions(hass, entry.data[CONF_HOST])
     async_register_preview(hass)
+    async_register_publication_actions(hass, entry)
     return True
 
 
@@ -74,6 +74,6 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> bool:
     """Unload a config entry."""
+    async_unregister_publication_actions(hass)
     async_unregister_preview(hass)
-    async_unregister_test_actions(hass)
     return True

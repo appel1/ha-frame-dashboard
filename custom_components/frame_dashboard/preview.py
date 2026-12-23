@@ -6,60 +6,33 @@ import tempfile
 from pathlib import Path
 
 import voluptuous as vol
-import yaml
 
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 
-from .backgrounds import select_background
-from .config import parse_dashboard
 from .const import DOMAIN
-from .renderer import render
-from .templates import async_render_dashboard
+from .pipeline import async_render_jpeg
 
 _LOGGER = logging.getLogger(__name__)
 
-BACKGROUND_DIR = Path("/media/frame_dashboard")
 PREVIEW_DIR = Path("/media/frame_dashboard_previews")
 
 
-def load_config(config_path: Path) -> dict:
-    """Read dashboard configuration."""
-    with config_path.open(encoding="utf-8") as file:
-        return yaml.safe_load(file)
-
-
-def generate_preview(
-    config: dict,
-    filename: str | None = None,
-) -> Path:
-    """Render and save a dashboard preview."""
-    dashboard = parse_dashboard(config)
-
-    source = select_background(BACKGROUND_DIR, filename)
-
-    _LOGGER.debug("Rendering dashboard using %s", source)
-
+def save_preview(image: bytes) -> Path:
+    """Atomically save a dashboard preview."""
     PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
-    output = PREVIEW_DIR / "preview.jpg"
 
+    output = PREVIEW_DIR / "preview.jpg"
     temporary = None
 
     try:
-        with render(source, dashboard) as image:
-            with tempfile.NamedTemporaryFile(
-                dir=PREVIEW_DIR,
-                suffix=".jpg",
-                delete=False,
-            ) as file:
-                temporary = Path(file.name)
-
-                image.save(
-                    file,
-                    format="JPEG",
-                    quality=95,
-                    subsampling=0,
-                )
+        with tempfile.NamedTemporaryFile(
+            dir=PREVIEW_DIR,
+            suffix=".jpg",
+            delete=False,
+        ) as file:
+            temporary = Path(file.name)
+            file.write(image)
 
         os.replace(temporary, output)
 
@@ -72,24 +45,19 @@ def generate_preview(
 
 def async_register_preview(hass: HomeAssistant) -> None:
     """Register the preview action."""
-    config_path = Path(
-        hass.config.path("frame_dashboard", "dashboard.yaml")
-    )
 
     async def handle_preview(call: ServiceCall) -> None:
         try:
-            config = await hass.async_add_executor_job(
-                load_config,
-                config_path,
-            )
-
-            config = async_render_dashboard(hass, config)
-
-            output = await hass.async_add_executor_job(
-                generate_preview,
-                config,
+            image = await async_render_jpeg(
+                hass,
                 call.data.get("filename"),
             )
+
+            output = await hass.async_add_executor_job(
+                save_preview,
+                image,
+            )
+
         except Exception as err:
             _LOGGER.exception("Dashboard preview failed")
             raise HomeAssistantError(
