@@ -27,7 +27,7 @@ class FrameDashboardEntity(Entity):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry_id)},
             name="Frame Dashboard",
-            manufacturer="Frame Dashboard",
+            manufacturer="Johan Appelgren",
             model="Art Mode Dashboard",
         )
 
