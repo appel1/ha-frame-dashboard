@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Anslut till Samsung The Frame",
+        "description": "Ange TV:ns IP-adress.",
+        "data": {
+          "host": "IP-adress"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Den här TV:n är redan konfigurerad."
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "domain": "frame_dashboard",
+  "name": "Frame Dashboard",
+  "codeowners": ["@appel1"],
+  "config_flow": true,
+  "documentation": "https://github.com/appel1/ha-frame-dashboard",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/appel1/ha-frame-dashboard/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
