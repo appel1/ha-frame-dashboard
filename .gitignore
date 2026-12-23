@@ -8,3 +8,7 @@ __pycache__/
 
 # Virtual environments
 /.venv/
+
+# Local rendering files
+/previews/
+/test-images/
