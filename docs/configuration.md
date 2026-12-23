@@ -1,0 +1,324 @@
+# Dashboard configuration
+
+Dashboard content is configured in:
+
+`/config/frame_dashboard/dashboard.yaml`
+
+The configuration consists of three main sections:
+
+```yaml
+background:
+  fit: adaptive
+
+overlay:
+  theme: adaptive
+
+items:
+  - type: heading
+    text: "Welcome home"
+```
+
+## Background options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `fit` | `adaptive` | Adaptive layout or full-screen `cover` |
+| `max_upscale` | `2.0` | Maximum enlargement factor used by adaptive layout |
+| `max_crop` | `0.10` | Cropping threshold used when selecting an adaptive layout |
+
+Adaptive layout attempts to preserve the background image and may place
+information beside it instead of overlaying it.
+
+Cover mode fills the entire screen and may crop the background.
+
+## Overlay options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `position` | `auto` | Information panel position |
+| `theme` | `adaptive` | Adaptive, dark or light appearance |
+| `opacity` | `0.85` | Panel opacity, between 0 and 1 |
+| `font_scale` | `1.0` | Relative typography scale |
+
+Supported positions:
+
+- `auto`
+- `top_left`
+- `top_right`
+- `bottom_left`
+- `bottom_right`
+
+Supported themes:
+
+- `adaptive`
+- `dark`
+- `light`
+
+Position and opacity primarily affect overlaid information panels.
+
+## Components
+
+Components are listed under `items` in the order they should appear.
+
+### Heading
+
+A prominent heading with an optional subtitle displayed above it.
+
+```yaml
+- type: heading
+  text: "23 December"
+  subtitle: "WEDNESDAY · WEEK 52"
+```
+
+### Text
+
+A plain text component.
+
+```yaml
+- type: text
+  text: "Welcome home"
+```
+
+### Icon text
+
+Text accompanied by an icon.
+
+```yaml
+- type: icon_text
+  icon: washing-machine
+  text: "Laundry is finished"
+```
+
+### Metric
+
+A prominent value with optional icons and a secondary label.
+
+```yaml
+- type: metric
+  icon: cloud
+  value: "4°"
+  label_icon: house
+  label: "21.5°"
+  align: right
+```
+
+| Property | Required | Description |
+| --- | --- | --- |
+| `value` | Yes | Main value |
+| `icon` | No | Main icon |
+| `label` | No | Secondary text |
+| `label_icon` | No | Smaller icon accompanying the label |
+| `align` | No | Component alignment |
+
+The label icon is hidden when the label is empty.
+
+### Notice
+
+A message with optional supporting information.
+
+```yaml
+- type: notice
+  icon: cloud-sun
+  text: "Rain expected to stop"
+  subtitle: "Around 10 AM"
+```
+
+### Section
+
+Group related components under a heading.
+
+```yaml
+- type: section
+  title: Reminders
+  items:
+    - type: icon_text
+      icon: trash
+      text: "Put the bins out tonight"
+
+    - type: icon_text
+      icon: check-circle
+      text: "Dishwasher is finished"
+```
+
+Sections without visible content are automatically hidden.
+
+### Row
+
+Arrange components horizontally.
+
+```yaml
+- type: row
+  weights: [65, 35]
+  items:
+    - type: heading
+      text: "23 December"
+      subtitle: "WEDNESDAY"
+
+    - type: metric
+      icon: cloud
+      value: "4°"
+      align: right
+```
+
+Weights define relative column widths. If omitted, columns receive equal
+weight.
+
+Components may stack vertically when they cannot fit into their
+allocated columns.
+
+### Divider
+
+A horizontal separator.
+
+```yaml
+- type: divider
+```
+
+Unnecessary leading, trailing and consecutive dividers are removed.
+
+### Spacer
+
+Add vertical spacing.
+
+```yaml
+- type: spacer
+  size: medium
+```
+
+Supported sizes are `small`, `medium` and `large`.
+
+### Agenda
+
+Display upcoming events from Home Assistant calendars.
+
+```yaml
+- type: agenda
+  title: Today
+  calendars:
+    - calendar.family
+  days: 1
+  max_items: 5
+  hide_completed: true
+  all_day_label: "All day"
+  more_label: "+{count} more events"
+```
+
+| Property | Description |
+| --- | --- |
+| `title` | Section heading |
+| `calendars` | List of Home Assistant calendar entities |
+| `days` | Number of days to include, from 1 to 7 |
+| `day_offset` | Number of days to look ahead, from 0 to 7 |
+| `max_items` | Maximum number of displayed events, from 1 to 30 |
+| `hide_completed` | Hide events that have already ended |
+| `all_day_label` | Label for all-day events |
+| `more_label` | Message for additional events; supports `{count}` |
+| `icon` | Icon used for events converted into messages |
+| `messages` | Mapping of event summaries to custom messages |
+
+Events from multiple calendars can be combined.
+
+Calendar events can also be converted into contextual reminders:
+
+```yaml
+- type: agenda
+  title: Waste collection
+  calendars:
+    - calendar.waste_collection
+  day_offset: 1
+  days: 1
+  condition: "{{ now().hour >= 16 }}"
+  icon: trash
+  messages:
+    "Recycling collection": "Put the recycling bin out tonight"
+```
+
+Replace the example calendar entities and event summaries with those
+used by your Home Assistant installation.
+
+Agenda components require Home Assistant and are not intended for
+standalone rendering.
+
+## Alignment
+
+The heading, text, icon text, metric and notice components support:
+
+```yaml
+align: left
+```
+
+Available values are `left`, `center` and `right`.
+
+Alignment preserves the relative positioning of icons and text.
+
+## Home Assistant templates
+
+The following component properties support Jinja templates:
+
+- `text`
+- `subtitle`
+- `title`
+- `icon`
+- `value`
+- `label`
+- `label_icon`
+
+Example:
+
+```yaml
+- type: metric
+  icon: thermometer
+  value: "{{ states('sensor.outdoor_temperature') }}°"
+```
+
+Templates are evaluated by Home Assistant before rendering.
+
+## Conditional content
+
+Use `condition` to display information only when it is relevant.
+
+```yaml
+- type: icon_text
+  icon: check-circle
+  text: "Dishwasher is finished"
+  condition: "{{ is_state('sensor.dishwasher_status', 'finished') }}"
+```
+
+Conditions can also be applied to sections and rows.
+
+Use availability checks when referencing sensors that may be unavailable:
+
+```yaml
+- type: metric
+  icon: thermometer
+  condition: "{{ has_value('sensor.outdoor_temperature') }}"
+  value: "{{ states('sensor.outdoor_temperature') }}°"
+```
+
+## Available icons
+
+Frame Dashboard includes scalable monochrome icons.
+
+| Category | Icons |
+| --- | --- |
+| Weather | `sun`, `moon`, `cloud`, `cloud-sun`, `cloud-rain`, `cloud-fog`, `cloud-lightning`, `snowflake`, `wind` |
+| Home | `house`, `door-open`, `thermometer` |
+| Household | `washing-machine`, `trash`, `trash-2`, `check-circle` |
+| Energy | `zap`, `battery-charging` |
+| Time | `clock`, `calendar` |
+
+Unknown icon names are rendered using a generic fallback icon.
+
+These are built-in Frame Dashboard icons, not arbitrary Material Design
+Icons or Home Assistant frontend icons.
+
+## Examples
+
+- [Static dashboard](../examples/dashboard.yaml)
+- [Home Assistant dashboard](../examples/dashboard-ha.yaml)
+
+The static example can be used without Home Assistant. The Home Assistant
+example demonstrates templates, conditional content and calendar agendas.
+
+Replace example entity identifiers with entities from your own
+installation.

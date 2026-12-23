@@ -6,56 +6,71 @@ background:
 overlay:
   position: auto
   theme: adaptive
-  opacity: 0.85
+  opacity: 0.88
   font_scale: 1.0
 
 items:
-  - type: heading
-    text: >-
-      {% set months = [
-        'januari', 'februari', 'mars', 'april',
-        'maj', 'juni', 'juli', 'augusti',
-        'september', 'oktober', 'november', 'december'
-      ] %}
-      {{ now().day }} {{ months[now().month - 1] }}
-    subtitle: >-
-      {% set days = [
-        'Måndag', 'Tisdag', 'Onsdag', 'Torsdag',
-        'Fredag', 'Lördag', 'Söndag'
-      ] %}
-      {{ days[now().weekday()] }} · Vecka {{ now().isocalendar()[1] }}
+  - type: row
+    weights: [65, 35]
+    items:
+      - type: heading
+        text: "{{ now().strftime('%d %B') }}"
+        subtitle: >-
+          {{ now().strftime('%A') | upper }}
+          · WEEK {{ now().isocalendar()[1] }}
 
-  - type: icon_text
-    condition: >-
-      {{ state_attr('weather.home', 'temperature') is not none }}
-    icon: >-
-      {{ {
-        'sunny': 'sun',
-        'cloudy': 'cloud',
-        'partlycloudy': 'cloud',
-        'rainy': 'cloud',
-        'snowy': 'cloud'
-      }.get(states('weather.home'), 'cloud') }}
-    text: >-
-      {{ state_attr('weather.home', 'temperature') }} °C ute
+      - type: metric
+        align: right
+        condition: >-
+          {{ has_value('weather.home')
+             and state_attr('weather.home', 'temperature') is not none }}
+        icon: >-
+          {{ {
+            'sunny': 'sun',
+            'clear-night': 'moon',
+            'partlycloudy': 'cloud-sun',
+            'cloudy': 'cloud',
+            'rainy': 'cloud-rain',
+            'pouring': 'cloud-rain',
+            'snowy': 'snowflake',
+            'fog': 'cloud-fog',
+            'windy': 'wind',
+            'lightning': 'cloud-lightning',
+            'lightning-rainy': 'cloud-lightning'
+          }.get(states('weather.home'), 'cloud') }}
+        value: >-
+          {{ state_attr('weather.home', 'temperature')
+             | float | round(0) | int }}°
+        label_icon: house
+        label: >-
+          {% set t = states('sensor.living_room_temperature') %}
+          {{ (t | float | round(1) | string) ~ '°'
+             if is_number(t) else '' }}
 
   - type: divider
 
+  - type: agenda
+    title: Today
+    condition: "{{ has_value('calendar.family') }}"
+    calendars:
+      - calendar.family
+    days: 1
+    max_items: 5
+    hide_completed: true
+    all_day_label: "All day"
+    more_label: "+{count} more events"
+
   - type: section
-    title: Hemma
+    title: Reminders
     items:
       - type: icon_text
-        icon: thermometer
+        icon: check-circle
         condition: >-
-          {{ has_value('sensor.living_room_temperature') }}
-        text: >-
-          {{ states('sensor.living_room_temperature')
-             | float | round(1) }} °C · Övervåning
+          {{ is_state('sensor.dishwasher_status', 'finished') }}
+        text: "Dishwasher is finished"
 
       - type: icon_text
-        icon: thermometer
+        icon: washing-machine
         condition: >-
-          {{ has_value('sensor.downstairs_temperature') }}
-        text: >-
-          {{ states('sensor.downstairs_temperature')
-             | float | round(1) }} °C · Nedervåning
+          {{ is_state('sensor.washing_machine_status', 'finished') }}
+        text: "Laundry is finished"

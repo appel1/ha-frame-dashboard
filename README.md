@@ -1,2 +1,402 @@
-# ha-frame-dashboard
-Home Assistant integration for displaying contextual information in Samsung The Frame Art Mode
+# Frame Dashboard
+
+Turn your Samsung The Frame into a beautiful, context-aware Home Assistant display without losing what makes The Frame special: the artwork.
+
+Frame Dashboard is a custom Home Assistant integration that combines photographs or artwork with useful household information and displays the result on a Samsung The Frame TV in Art Mode.
+
+Rather than displaying a conventional dashboard, it renders information directly into an image, keeping the artwork as the main focus.
+
+> **Development status:** Frame Dashboard is under active development.
+> Compatibility with different Samsung The Frame models and firmware
+> versions is still being evaluated.
+
+## Features
+
+- Native Home Assistant integration — no separate server or container required.
+- Local rendering of 3840 × 2160 images.
+- Adaptive layouts for landscape and portrait photographs.
+- Configurable backgrounds, typography, alignment and panel appearance.
+- Fixed, random and sequential background image selection.
+- Independent dashboard refresh and background rotation intervals.
+- Home Assistant Jinja templates for dynamic information.
+- Calendar agendas and conditional content.
+- Automatic hiding of empty sections.
+- Local image previews without communicating with the TV.
+- Native Home Assistant controls and runtime status sensors.
+- Automatic publication while the TV is in Art Mode.
+- Respect for manually selected artwork.
+- Restoration of the original artwork.
+- Tracking and cleanup of images uploaded by the integration.
+
+## Design philosophy
+
+Frame Dashboard is designed to complement artwork, not replace it with a
+wall of information.
+
+Useful information might include:
+
+- Today's date and weather.
+- Upcoming family calendar events.
+- Household reminders.
+- Finished laundry or dishwasher cycles.
+- Waste collection reminders.
+- Relevant weather changes.
+- Energy-related recommendations provided by Home Assistant.
+
+You decide what information is relevant to your household.
+
+Frame Dashboard does not implement its own weather forecasting, energy
+optimization or appliance monitoring. Instead, it presents information
+from your existing Home Assistant integrations and templates.
+
+## How it works
+
+1. Load a background image from the configured local image library.
+2. Evaluate Home Assistant templates and calendar information.
+3. Arrange the visible dashboard components.
+4. Render a high-resolution JPEG.
+5. Upload and select the image using the Samsung Art Mode API.
+
+Before automatic rendering, Frame Dashboard checks whether the TV is
+available and whether publication is appropriate.
+
+Additional checks are performed before uploading and selecting artwork.
+
+The integration does not intentionally wake the TV or switch it from
+normal television viewing into Art Mode.
+
+## Compatibility
+
+Frame Dashboard requires a Samsung The Frame TV with a compatible,
+network-accessible Art Mode API.
+
+### Tested hardware
+
+| Device | Details |
+| --- | --- |
+| Samsung The Frame 55-inch (2026) | TQ55LS03HWUXXC |
+| Art Mode API | 6.0.0.0 |
+| Home Assistant | 2026.12.3 |
+| Home Assistant hardware | Home Assistant Green |
+
+Other models may work, but have not yet been verified.
+
+The integration uses the
+[samsungtvws](https://github.com/xchwarze/samsung-tv-ws-api)
+library to communicate with the TV.
+
+## Installation
+
+### HACS
+
+Once the repository is publicly available, it can be added to HACS as
+a custom integration repository.
+
+1. Open HACS in Home Assistant.
+2. Open the custom repositories dialog.
+3. Add the Frame Dashboard repository with category **Integration**.
+4. Download Frame Dashboard.
+5. Restart Home Assistant.
+
+Frame Dashboard is not currently listed in the default HACS repository.
+
+### Manual installation
+
+1. Download the repository.
+2. Copy the `custom_components/frame_dashboard` directory into your
+   Home Assistant `config/custom_components` directory.
+3. Restart Home Assistant.
+
+The resulting directory structure should include:
+
+```text
+config/
+└── custom_components/
+    └── frame_dashboard/
+        ├── __init__.py
+        ├── manifest.json
+        └── ...
+```
+
+## Getting started
+
+### 1. Add the integration
+
+In Home Assistant, navigate to:
+
+**Settings → Devices & services → Add integration → Frame Dashboard**
+
+Enter the IP address or hostname of your Samsung The Frame TV.
+
+Make sure the TV is accessible from Home Assistant.
+
+### 2. Add background images
+
+Create the following directory:
+
+```text
+/media/frame_dashboard/
+```
+
+Add one or more JPEG or PNG images.
+
+The background directory and whether to include subdirectories can be
+configured through the integration options.
+
+For best results, use high-resolution photographs or artwork.
+
+### 3. Create a dashboard configuration
+
+Create the following file:
+
+```text
+/config/frame_dashboard/dashboard.yaml
+```
+
+Start with a simple configuration:
+
+```yaml
+background:
+  fit: adaptive
+
+overlay:
+  theme: adaptive
+  position: auto
+
+items:
+  - type: heading
+    text: "{{ now().strftime('%d %B') }}"
+    subtitle: "{{ now().strftime('%A') }}"
+
+  - type: divider
+
+  - type: text
+    text: "Welcome home"
+```
+
+Additional examples are available in the
+[examples](examples/) directory.
+
+See the [configuration reference](docs/configuration.md)
+for available components and options.
+
+### 4. Generate a preview
+
+Run the following action in Home Assistant:
+
+```yaml
+action: frame_dashboard.preview
+```
+
+The generated image is saved to:
+
+```text
+/media/frame_dashboard_previews/preview.jpg
+```
+
+Preview generation does not require the TV to be available.
+
+Dashboard YAML changes are picked up the next time an image is rendered.
+A Home Assistant restart is not required for these changes.
+
+### 5. Display the dashboard
+
+Put the TV into Art Mode and use the integration's dashboard activation
+switch to enable automatic updates.
+
+Alternatively, publish a single dashboard image using:
+
+```yaml
+action: frame_dashboard.publish
+```
+
+## Dashboard controls
+
+The integration exposes native Home Assistant entities for controlling
+and monitoring the dashboard.
+
+### Controls
+
+| Control | Purpose |
+| --- | --- |
+| Enable dashboard | Enable or disable automatic publication |
+| Image mode | Fixed, random or sequential image selection |
+| Background image | Select the background for fixed image mode |
+| Refresh interval | How often dashboard information is refreshed |
+| Rotation interval | How often the background image changes |
+| Refresh image library | Rescan the configured background directory |
+| Refresh dashboard | Render and publish the dashboard immediately |
+| Next image | Advance to another background |
+| Generate preview | Render an image without contacting the TV |
+| Restore artwork | Stop automatic updates and restore original artwork |
+
+### Runtime information
+
+The integration also exposes sensors for:
+
+- Dashboard status.
+- Current background image.
+- Last successful update.
+- Next scheduled update.
+- Next scheduled background rotation.
+- Last error.
+
+Entity names may vary depending on your Home Assistant language and
+entity configuration.
+
+## Home Assistant actions
+
+### frame_dashboard.preview
+
+Generate a preview without communicating with the TV.
+
+```yaml
+action: frame_dashboard.preview
+data:
+  filename: "landscape.jpg"
+```
+
+### frame_dashboard.publish
+
+Render and display the dashboard. The TV must already be in Art Mode.
+
+```yaml
+action: frame_dashboard.publish
+data:
+  filename: "landscape.jpg"
+```
+
+For both actions, `filename` is optional and is relative to the configured
+background directory.
+
+### frame_dashboard.restore
+
+Disable automatic dashboard updates and restore the original artwork.
+
+```yaml
+action: frame_dashboard.restore
+```
+
+## Artwork management
+
+Frame Dashboard is designed to coexist with the normal Art Mode
+experience.
+
+The integration remembers the artwork displayed before taking over
+the screen and tracks the identifiers of images it uploads.
+
+When replacing dashboard images, it attempts to remove previously
+uploaded dashboard images that are no longer needed.
+
+It does not intentionally delete unrelated artwork or the currently
+displayed image.
+
+Automatic updates respect manually selected artwork. If the integration
+detects that unrelated artwork has been selected, automatic publication
+is paused until explicitly resumed.
+
+When the TV is unavailable or not in Art Mode, automatic publication
+waits and retries later.
+
+Artwork management depends on the behaviour of the Samsung Art Mode API.
+Unexpected API responses, interrupted uploads or connection failures
+may leave unused dashboard images on the TV.
+
+## Network requirements
+
+Home Assistant must be able to communicate directly with the TV over
+the local network.
+
+The integration uses the Samsung Art Mode WebSocket API on TCP port 8002.
+Image uploads may also require additional connections negotiated by
+the TV.
+
+If the TV and Home Assistant are on separate VLANs, routing and firewall
+rules must allow the required communication.
+
+Some Samsung TVs may behave differently when connections originate
+outside their local subnet.
+
+Do not expose the TV's Art Mode API directly to the internet.
+
+## Troubleshooting
+
+### The TV cannot be reached
+
+- Verify the TV's IP address or hostname.
+- Check network connectivity and firewall rules.
+- Confirm that the TV supports the Art Mode API.
+- Check whether the TV requires connection authorization.
+
+### The dashboard is not updating
+
+- Confirm that automatic updates are enabled.
+- Make sure the TV is in Art Mode.
+- Check the dashboard status and last error sensors.
+- Check whether manually selected artwork has paused automatic updates.
+
+### The preview cannot be generated
+
+- Verify that the dashboard YAML file exists.
+- Check the YAML syntax and Home Assistant templates.
+- Verify that the background directory contains supported images.
+- Check the Home Assistant logs.
+
+### Enable debug logging
+
+```yaml
+logger:
+  logs:
+    custom_components.frame_dashboard: debug
+    samsungtvws: debug
+```
+
+When reporting issues, remove personal information, network addresses
+and authentication data from logs and configuration files.
+
+## Current limitations
+
+- Compatibility has only been verified on a limited number of TV models.
+- Dashboard content is configured using YAML.
+- Only one configured TV is currently supported.
+- The displayed dashboard is a static image, not an interactive interface.
+- Automatic updates depend on the availability and behaviour of the
+  Samsung Art Mode API.
+
+## Development
+
+The project uses Python 3.14 for development.
+
+Create a virtual environment and install the development dependencies:
+
+```bash
+python3.14 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+```
+
+Run the tests:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Run the linter:
+
+```bash
+ruff check .
+```
+
+Contributions, compatibility reports and bug reports are welcome.
+
+## License
+
+See [LICENSE](LICENSE) for project licensing information.
+
+The bundled DejaVu fonts are distributed under their respective license.
+See the [font license](custom_components/frame_dashboard/fonts/LICENSE.txt).
+
+## Disclaimer
+
+Frame Dashboard is an independent community project and is not
+affiliated with or endorsed by Samsung or Home Assistant.
