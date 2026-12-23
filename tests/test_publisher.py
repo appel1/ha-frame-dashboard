@@ -22,6 +22,7 @@ from frame_dashboard.art_client import Artwork
 from frame_dashboard.publisher import (
     ManualSelectionError,
     Publisher,
+    TVUnavailableError,
 )
 
 
@@ -57,6 +58,37 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         )
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    async def test_readiness_check_handles_offline_tv(self):
+        self.run.side_effect = OSError("Connection refused")
+
+        with self.assertRaises(TVUnavailableError):
+            await self.publisher.async_check_ready()
+
+        self.run.assert_awaited_once()
+        self.storage.async_save.assert_not_awaited()
+
+    async def test_readiness_check_respects_manual_selection(self):
+        self.run.return_value = self.original
+
+        with self.assertRaises(ManualSelectionError):
+            await self.publisher.async_check_ready(
+                only_if_owned=True,
+            )
+
+        self.run.assert_awaited_once()
+        self.storage.async_save.assert_not_awaited()
+
+    async def test_readiness_check_accepts_owned_artwork(self):
+        self.state.owned_images.add(self.dashboard.content_id)
+        self.run.return_value = self.dashboard
+
+        await self.publisher.async_check_ready(
+            only_if_owned=True,
+        )
+
+        self.run.assert_awaited_once()
+        self.storage.async_save.assert_not_awaited()
 
     async def test_manual_selection_is_respected(self):
         self.run.return_value = self.original

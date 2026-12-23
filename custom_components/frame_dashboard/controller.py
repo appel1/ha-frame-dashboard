@@ -24,7 +24,7 @@ from .const import (
 )
 from .image_selection import choose_image
 from .pipeline import async_render_jpeg
-from .publisher import ManualSelectionError, Publisher
+from .publisher import ManualSelectionError, Publisher, TVUnavailableError
 from .runtime import DashboardStatus, RuntimeStatus
 from .scheduler import DashboardScheduler, next_rotation_at
 from .settings import DashboardSettings, SettingsStorage
@@ -169,11 +169,21 @@ class DashboardController:
         """Render and publish a selected background."""
         self._last_attempt = datetime.now(UTC)
 
-        self.async_set_runtime(
-            status=DashboardStatus.UPDATING,
+        only_if_owned = (
+            automatic
+            and self.settings.respect_manual_selection
+            and not allow_takeover
         )
 
         try:
+            await self.publisher.async_check_ready(
+                only_if_owned=only_if_owned,
+            )
+
+            self.async_set_runtime(
+                status=DashboardStatus.UPDATING,
+            )
+
             if filename is None:
                 filename = choose_image(
                     self.images,
@@ -185,11 +195,7 @@ class DashboardController:
 
             await self.publisher.async_publish(
                 image,
-                only_if_owned=(
-                    automatic
-                    and self.settings.respect_manual_selection
-                    and not allow_takeover
-                ),
+                only_if_owned=only_if_owned,
             )
 
             now = datetime.now(UTC)
@@ -226,6 +232,15 @@ class DashboardController:
                 last_error=None,
                 next_update=None,
                 next_rotation=None,
+            )
+
+            if not automatic:
+                raise
+
+        except TVUnavailableError:
+            self.async_set_runtime(
+                status=DashboardStatus.WAITING_FOR_TV,
+                last_error=None,
             )
 
             if not automatic:
@@ -395,8 +410,13 @@ class DashboardController:
                 )
                 return
 
+            waiting = self.runtime.status in (
+                DashboardStatus.WAITING_FOR_TV,
+                DashboardStatus.WAITING_FOR_ART_MODE,
+            )
+
             refresh_interval = timedelta(
-                minutes=settings.refresh_interval
+                minutes=1 if waiting else settings.refresh_interval
             )
 
             next_update = (

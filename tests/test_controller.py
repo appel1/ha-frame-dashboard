@@ -20,7 +20,7 @@ sys.modules.setdefault("frame_dashboard", package)
 
 from frame_dashboard.art_client import ArtModeError
 from frame_dashboard.controller import DashboardController
-from frame_dashboard.publisher import ManualSelectionError
+from frame_dashboard.publisher import ManualSelectionError, TVUnavailableError
 from frame_dashboard.runtime import DashboardStatus
 from frame_dashboard.settings import DashboardSettings
 
@@ -61,6 +61,87 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.controller.settings = replace(
             self.controller.settings,
             **changes,
+        )
+
+    async def test_offline_tv_skips_rendering(self):
+        self.configure(enabled=True)
+
+        self.publisher.async_check_ready.side_effect = (
+            TVUnavailableError("TV unavailable")
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.controller.async_render.assert_not_awaited()
+        self.publisher.async_publish.assert_not_awaited()
+
+        self.assertEqual(
+            self.controller.runtime.status,
+            DashboardStatus.WAITING_FOR_TV,
+        )
+
+    async def test_inactive_art_mode_skips_rendering(self):
+        self.configure(enabled=True)
+
+        self.publisher.async_check_ready.side_effect = (
+            ArtModeError("Not in Art Mode")
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.controller.async_render.assert_not_awaited()
+        self.publisher.async_publish.assert_not_awaited()
+
+        self.assertEqual(
+            self.controller.runtime.status,
+            DashboardStatus.WAITING_FOR_ART_MODE,
+        )
+
+    async def test_manual_artwork_skips_rendering(self):
+        self.configure(enabled=True)
+
+        self.publisher.async_check_ready.side_effect = (
+            ManualSelectionError("Manual artwork")
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.controller.async_render.assert_not_awaited()
+        self.publisher.async_publish.assert_not_awaited()
+
+        self.assertTrue(self.controller.settings.manual_override)
+
+    async def test_waiting_retries_after_one_minute(self):
+        self.configure(
+            enabled=True,
+            refresh_interval=5,
+            image_mode="fixed",
+            selected_image="first.jpg",
+        )
+
+        self.publisher.async_check_ready.side_effect = (
+            TVUnavailableError("TV unavailable")
+        )
+
+        await self.controller.async_scheduled_update()
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_check_ready.assert_awaited_once()
+
+        self.publisher.async_check_ready.side_effect = None
+
+        self.controller._last_attempt = (
+            datetime.now(UTC) - timedelta(seconds=61)
+        )
+
+        await self.controller.async_scheduled_update()
+
+        self.controller.async_render.assert_awaited_once()
+        self.publisher.async_publish.assert_awaited_once()
+
+        self.assertEqual(
+            self.controller.runtime.status,
+            DashboardStatus.ACTIVE,
         )
 
     async def test_disabled_does_not_publish(self):

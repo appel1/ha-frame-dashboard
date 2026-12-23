@@ -62,6 +62,10 @@ def _delete(
         client.delete(content_id)
 
 
+class TVUnavailableError(HomeAssistantError):
+    """The TV could not be reached."""
+
+
 class ManualSelectionError(HomeAssistantError):
     """The user has selected artwork outside Frame Dashboard."""
 
@@ -86,6 +90,28 @@ class Publisher:
             self._host,
             *args,
         )
+
+    async def async_check_ready(
+        self,
+        *,
+        only_if_owned: bool = False,
+    ) -> None:
+        """Check whether publication is possible without changing the TV."""
+        async with self._lock:
+            try:
+                current = await self._run(_current)
+            except OSError as err:
+                raise TVUnavailableError(
+                    "Could not connect to the TV"
+                ) from err
+
+            if only_if_owned:
+                state = await self._storage.async_load()
+
+                if current.content_id not in state.owned_images:
+                    raise ManualSelectionError(
+                        "The current artwork is not owned by Frame Dashboard"
+                    )
 
     async def async_publish(
         self,
