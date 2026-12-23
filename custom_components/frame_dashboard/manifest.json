@@ -1,12 +1,19 @@
 {
   "domain": "frame_dashboard",
   "name": "Frame Dashboard",
-  "codeowners": ["@appel1"],
+  "codeowners": [
+    "@appel1"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/appel1/ha-frame-dashboard",
   "integration_type": "device",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/appel1/ha-frame-dashboard/issues",
-  "requirements": [],
-  "version": "0.1.0"
+  "requirements": [
+    "samsungtvws[async,encrypted]==3.0.7"
+  ],
+  "version": "0.1.1",
+  "loggers": [
+    "samsungtvws"
+  ]
 }
