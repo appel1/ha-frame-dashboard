@@ -1,0 +1,28 @@
+test_upload:
+  name: Upload test image
+  description: Generate and upload a test image to the TV.
+
+test_show:
+  name: Select artwork
+  description: Display an artwork using its content ID.
+  fields:
+    content_id:
+      name: Content ID
+      required: true
+      selector:
+        text:
+    category:
+      name: Category
+      required: false
+      selector:
+        text:
+
+test_cleanup:
+  name: Delete test image
+  description: Delete a previously uploaded test image.
+  fields:
+    content_id:
+      name: Content ID
+      required: true
+      selector:
+        text:
