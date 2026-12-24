@@ -69,7 +69,7 @@ async def async_setup_entry(
     async_register_preview(hass, controller)
     async_register_publication_actions(hass, entry)
 
-    controller.scheduler.async_start()
+    controller.async_start()
 
     return True
 
@@ -80,13 +80,13 @@ async def async_unload_entry(
 ) -> bool:
     """Unload Frame Dashboard."""
     controller = entry.runtime_data
-    await controller.scheduler.async_stop()
+    await controller.async_stop()
 
     if not await hass.config_entries.async_unload_platforms(
         entry,
         PLATFORMS,
     ):
-        controller.scheduler.async_start()
+        controller.async_start()
         return False
 
     async_unregister_publication_actions(hass)

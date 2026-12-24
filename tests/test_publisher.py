@@ -38,6 +38,7 @@ from frame_dashboard.publisher import (
     ManualSelectionError,
     Publisher,
     TVUnavailableError,
+    _current,
     _delete,
     _select,
     _upload,
@@ -126,7 +127,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_selection_preserves_uploaded_image(self):
         self.run.side_effect = [
-            self.original,
+            (self.original, False),
             UploadedArtwork(self.dashboard.content_id, self.metadata),
             exceptions.ConnectionFailure("Connection lost"),
         ]
@@ -151,8 +152,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         ] = self.metadata
 
         self.run.side_effect = [
-            self.dashboard,
-            True,
+            (self.dashboard, True),
             UploadedArtwork(self.new_dashboard.content_id, self.metadata),
             self.new_dashboard,
             exceptions.ConnectionFailure("Connection lost"),
@@ -174,7 +174,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_readiness_check_respects_manual_selection(self):
-        self.run.return_value = self.original
+        self.run.return_value = (self.original, False)
 
         with self.assertRaises(ManualSelectionError):
             await self.publisher.async_check_ready(
@@ -190,17 +190,17 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
             self.dashboard.content_id
         ] = self.metadata
 
-        self.run.side_effect = [self.dashboard, True]
+        self.run.side_effect = [(self.dashboard, True)]
 
         await self.publisher.async_check_ready(
             only_if_owned=True,
         )
 
-        self.assertEqual(self.run.await_count, 2)
+        self.assertEqual(self.run.await_count, 1)
         self.storage.async_save.assert_not_awaited()
 
     async def test_manual_selection_is_respected(self):
-        self.run.return_value = self.original
+        self.run.return_value = (self.original, False)
 
         with self.assertRaises(ManualSelectionError):
             await self.publisher.async_publish(
@@ -225,19 +225,19 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
             self.dashboard.content_id
         ] = self.metadata
 
-        self.run.side_effect = [self.dashboard, True]
+        self.run.side_effect = [(self.dashboard, True)]
 
         await self.publisher.async_publish(
             image,
             only_if_owned=True,
         )
 
-        self.assertEqual(self.run.await_count, 2)
+        self.assertEqual(self.run.await_count, 1)
         self.storage.async_save.assert_not_awaited()
 
     async def test_readiness_rejects_legacy_artwork(self):
         self.state.owned_images.add(self.dashboard.content_id)
-        self.run.return_value = self.dashboard
+        self.run.return_value = (self.dashboard, False)
 
         with self.assertRaises(ManualSelectionError):
             await self.publisher.async_check_ready(
@@ -253,19 +253,19 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
             self.dashboard.content_id
         ] = self.metadata
 
-        self.run.side_effect = [self.dashboard, False]
+        self.run.side_effect = [(self.dashboard, False)]
 
         with self.assertRaises(ManualSelectionError):
             await self.publisher.async_check_ready(
                 only_if_owned=True,
             )
 
-        self.assertEqual(self.run.await_count, 2)
+        self.assertEqual(self.run.await_count, 1)
         self.storage.async_save.assert_not_awaited()
 
     async def test_automatic_publish_rejects_legacy_artwork(self):
         self.state.owned_images.add(self.dashboard.content_id)
-        self.run.return_value = self.dashboard
+        self.run.return_value = (self.dashboard, False)
 
         with self.assertRaises(ManualSelectionError):
             await self.publisher.async_publish(
@@ -287,7 +287,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         self.state.active_image = self.dashboard.content_id
         self.state.active_hash = sha256(image).hexdigest()
 
-        self.run.side_effect = [self.dashboard, False]
+        self.run.side_effect = [(self.dashboard, False)]
 
         with self.assertRaises(ManualSelectionError):
             await self.publisher.async_publish(
@@ -295,13 +295,13 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
                 only_if_owned=True,
             )
 
-        self.assertEqual(self.run.await_count, 2)
+        self.assertEqual(self.run.await_count, 1)
         self.storage.async_save.assert_not_awaited()
 
     async def test_restore_does_not_replace_legacy_artwork(self):
         self.state.original = self.original
         self.state.owned_images.add(self.dashboard.content_id)
-        self.run.return_value = self.dashboard
+        self.run.return_value = (self.dashboard, False)
 
         await self.publisher.async_restore()
 
@@ -315,11 +315,11 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
             self.dashboard.content_id
         ] = self.metadata
 
-        self.run.side_effect = [self.dashboard, False]
+        self.run.side_effect = [(self.dashboard, False)]
 
         await self.publisher.async_restore()
 
-        self.assertEqual(self.run.await_count, 2)
+        self.assertEqual(self.run.await_count, 1)
         self.storage.async_save.assert_not_awaited()
 
     async def test_cleanup_continues_after_identity_mismatch(self):
@@ -358,11 +358,201 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.run.await_count, 2)
 
+    async def test_upload_limit_blocks_publication(self):
+        self.state.original = self.original
+        self.state.owned_images.update(
+            f"MY_F{i:04d}" for i in range(1, 6)
+        )
+        self.state.image_metadata.update({
+            content_id: self.metadata
+            for content_id in self.state.owned_images
+        })
+
+        self.run.return_value = (self.dashboard, True)
+
+        with patch.object(
+            self.publisher,
+            "_async_cleanup",
+            new_callable=AsyncMock,
+        ) as cleanup, self.assertRaisesRegex(
+            HomeAssistantError,
+            "artwork limit reached",
+        ):
+            await self.publisher.async_publish(b"dashboard")
+
+        cleanup.assert_awaited_once()
+        self.run.assert_awaited_once()
+        self.assertEqual(len(self.state.image_metadata), 5)
+
+    async def test_upload_limit_allows_publication_after_cleanup(self):
+        self.state.original = self.original
+        self.state.owned_images.update(
+            f"MY_F{i:04d}" for i in range(1, 6)
+        )
+        self.state.image_metadata.update({
+            content_id: self.metadata
+            for content_id in self.state.owned_images
+        })
+
+        async def cleanup(state, keep):
+            state.owned_images.discard("MY_F0005")
+            state.image_metadata.pop("MY_F0005", None)
+
+        self.run.side_effect = [
+            (self.dashboard, True),
+            UploadedArtwork("MY_F0006", self.metadata),
+            Artwork("MY_F0006"),
+        ]
+
+        with patch.object(
+            self.publisher,
+            "_async_cleanup",
+            side_effect=cleanup,
+        ):
+            await self.publisher.async_publish(b"dashboard")
+
+        self.assertEqual(self.state.active_image, "MY_F0006")
+        self.assertEqual(len(self.state.image_metadata), 5)
+
+    async def test_legacy_images_do_not_count_towards_limit(self):
+        self.state.owned_images.update(
+            f"LEGACY_{i}" for i in range(10)
+        )
+
+        self.run.side_effect = [
+            (self.original, False),
+            UploadedArtwork(
+                self.dashboard.content_id,
+                self.metadata,
+            ),
+            self.dashboard,
+        ]
+
+        await self.publisher.async_publish(b"dashboard")
+
+        self.assertEqual(len(self.state.image_metadata), 1)
+        self.assertEqual(len(self.state.owned_images), 11)
+
+    async def test_pending_upload_blocks_new_upload(self):
+        self.state.upload_pending = True
+        self.run.return_value = (self.original, False)
+
+        with self.assertRaisesRegex(
+            HomeAssistantError,
+            "uncertain outcome",
+        ):
+            await self.publisher.async_publish(b"dashboard")
+
+        self.run.assert_awaited_once()
+        self.storage.async_save.assert_not_awaited()
+
+    async def test_upload_failure_preserves_pending_flag(self):
+        self.run.side_effect = [
+            (self.original, False),
+            OSError("Connection lost"),
+        ]
+
+        with self.assertRaises(TVUnavailableError):
+            await self.publisher.async_publish(b"dashboard")
+
+        self.assertTrue(self.state.upload_pending)
+
+    async def test_verification_failure_preserves_pending_flag(self):
+        self.run.side_effect = [
+            (self.original, False),
+            ArtworkVerificationError("Metadata mismatch"),
+        ]
+
+        with self.assertRaises(ArtworkVerificationError):
+            await self.publisher.async_publish(b"dashboard")
+
+        self.assertTrue(self.state.upload_pending)
+
+    async def test_successful_upload_clears_pending_flag(self):
+        self.run.side_effect = [
+            (self.original, False),
+            UploadedArtwork(
+                self.dashboard.content_id,
+                self.metadata,
+            ),
+            self.dashboard,
+        ]
+
+        await self.publisher.async_publish(b"dashboard")
+
+        self.assertFalse(self.state.upload_pending)
+        self.assertIn(
+            self.dashboard.content_id,
+            self.state.image_metadata,
+        )
+
+    async def test_pending_flag_is_saved_before_upload(self):
+        saved_flags = []
+
+        async def save(state):
+            saved_flags.append(state.upload_pending)
+
+        self.storage.async_save.side_effect = save
+
+        async def execute(function, host, *args):
+            if function is _current:
+                return self.original, False
+
+            if function is _upload:
+                self.assertTrue(saved_flags[-1])
+                raise OSError("Connection lost")
+
+            self.fail("Unexpected executor operation")
+
+        self.run.side_effect = execute
+
+        with self.assertRaises(TVUnavailableError):
+            await self.publisher.async_publish(b"dashboard")
+
+        self.assertTrue(saved_flags[-1])
+
+    async def test_acknowledge_pending_upload(self):
+        self.state.upload_pending = True
+        self.state.original = self.original
+        self.state.active_image = self.dashboard.content_id
+        self.state.active_hash = "test-hash"
+        self.state.owned_images.add(self.dashboard.content_id)
+        self.state.image_metadata[
+            self.dashboard.content_id
+        ] = self.metadata
+
+        await self.publisher.async_acknowledge_pending_upload()
+
+        self.assertFalse(self.state.upload_pending)
+        self.assertEqual(self.state.original, self.original)
+        self.assertEqual(
+            self.state.active_image,
+            self.dashboard.content_id,
+        )
+        self.assertEqual(self.state.active_hash, "test-hash")
+        self.assertEqual(
+            self.state.owned_images,
+            {self.dashboard.content_id},
+        )
+        self.assertEqual(
+            self.state.image_metadata,
+            {self.dashboard.content_id: self.metadata},
+        )
+
+        self.storage.async_save.assert_awaited_once()
+        self.run.assert_not_awaited()
+
+    async def test_acknowledge_without_pending_upload_is_noop(self):
+        await self.publisher.async_acknowledge_pending_upload()
+
+        self.storage.async_save.assert_not_awaited()
+        self.run.assert_not_awaited()
+
     async def test_initial_publication(self):
         image = b"first dashboard"
 
         self.run.side_effect = [
-            self.original,
+            (self.original, False),
             UploadedArtwork(self.dashboard.content_id, self.metadata),
             self.dashboard,
         ]
@@ -395,8 +585,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         ] = self.metadata
 
         self.run.side_effect = [
-            self.dashboard,
-            True,
+            (self.dashboard, True),
             UploadedArtwork(self.new_dashboard.content_id, self.metadata),
             self.new_dashboard,
             None,
@@ -412,7 +601,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
             self.state.owned_images,
             {self.new_dashboard.content_id},
         )
-        self.assertEqual(self.run.await_count, 5)
+        self.assertEqual(self.run.await_count, 4)
 
     async def test_cleanup_leaves_legacy_artwork_on_tv(self):
         self.state.original = self.original
@@ -420,7 +609,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         self.state.owned_images.add(self.dashboard.content_id)
 
         self.run.side_effect = [
-            self.dashboard,
+            (self.dashboard, False),
             UploadedArtwork(
                 self.new_dashboard.content_id,
                 self.metadata,
@@ -455,8 +644,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         ] = self.metadata
 
         self.run.side_effect = [
-            self.dashboard,
-            True,
+            (self.dashboard, True),
             UploadedArtwork(
                 self.new_dashboard.content_id,
                 self.metadata,
@@ -474,7 +662,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_verification_failure_prevents_selection(self):
         self.run.side_effect = [
-            self.original,
+            (self.original, False),
             ArtworkVerificationError("Metadata mismatch"),
         ]
 
@@ -498,8 +686,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         ] = self.metadata
 
         self.run.side_effect = [
-            self.dashboard,
-            True,
+            (self.dashboard, True),
             self.original,
             None,
         ]
@@ -517,7 +704,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
             self.dashboard.content_id
         )
 
-        self.run.return_value = Artwork("OTHER_ARTWORK")
+        self.run.return_value = (Artwork("OTHER_ARTWORK"), False)
 
         await self.publisher.async_restore()
 
@@ -526,7 +713,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_upload_does_not_select_image(self):
         self.run.side_effect = [
-            self.original,
+            (self.original, False),
             OSError("Simulated connection failure"),
         ]
 
@@ -846,7 +1033,26 @@ class ArtworkSelectionTests(unittest.TestCase):
         )
 
         self.client.current.return_value = self.current
-        self.client.metadata.return_value = self.metadata
+
+        self.factory.metadata_from_inventory.side_effect = (
+            ArtClient.metadata_from_inventory
+        )
+
+        self.inventory = [
+            self.inventory_item(self.current.content_id),
+            self.inventory_item(self.target.content_id),
+        ]
+
+        self.client.available.return_value = self.inventory
+
+    def inventory_item(self, content_id):
+        return {
+            "content_id": content_id,
+            "image_date": self.metadata.image_date,
+            "width": self.metadata.width,
+            "height": self.metadata.height,
+            "content_type": self.metadata.content_type,
+        }
 
     def select(self):
         return _select(
@@ -865,6 +1071,7 @@ class ArtworkSelectionTests(unittest.TestCase):
         ]
 
         self.assertEqual(self.select(), self.target)
+        self.client.available.assert_called_once_with()
         self.client.select.assert_called_once_with(self.target)
 
     def test_manual_selection_before_upload(self):
@@ -884,7 +1091,9 @@ class ArtworkSelectionTests(unittest.TestCase):
         self.client.select.assert_not_called()
 
     def test_current_identity_changed(self):
-        self.client.metadata.return_value = None
+        self.client.available.return_value = [
+            self.inventory_item(self.target.content_id),
+        ]
 
         with self.assertRaises(ManualSelectionError):
             self.select()
@@ -892,9 +1101,8 @@ class ArtworkSelectionTests(unittest.TestCase):
         self.client.select.assert_not_called()
 
     def test_target_identity_changed(self):
-        self.client.metadata.side_effect = [
-            self.metadata,
-            None,
+        self.client.available.return_value = [
+            self.inventory_item(self.current.content_id),
         ]
 
         with self.assertRaises(ArtworkVerificationError):
@@ -914,7 +1122,7 @@ class ArtworkSelectionTests(unittest.TestCase):
         self.client.select.assert_not_called()
 
     def test_metadata_connection_failure_prevents_selection(self):
-        self.client.metadata.side_effect = (
+        self.client.available.side_effect = (
             exceptions.ConnectionFailure("Connection lost")
         )
 
@@ -938,10 +1146,108 @@ class ArtworkSelectionTests(unittest.TestCase):
         )
 
         self.assertEqual(selected, self.target)
-        self.client.metadata.assert_called_once_with(
-            self.current.content_id
+        self.client.available.assert_called_once_with()
+        self.factory.metadata_from_inventory.assert_called_once_with(
+            self.current.content_id,
+            self.inventory,
         )
         self.client.select.assert_called_once_with(self.target)
+
+
+class ArtworkOwnershipTests(unittest.TestCase):
+    def setUp(self):
+        patcher = patch("frame_dashboard.publisher.ArtClient")
+        self.factory = patcher.start()
+        self.addCleanup(patcher.stop)
+
+        self.client = (
+            self.factory.return_value.__enter__.return_value
+        )
+
+        self.artwork = Artwork("MY_F0001")
+        self.metadata = ArtworkMetadata(
+            image_date="2026:12:24 21:45:12",
+            width=3840,
+            height=2160,
+            content_type="mobile",
+        )
+
+        self.client.current.return_value = self.artwork
+        self.client.metadata.return_value = self.metadata
+
+    def test_verified_ownership_uses_one_connection(self):
+        result = _current(
+            "test-tv",
+            {self.artwork.content_id: self.metadata},
+        )
+
+        self.assertEqual(result, (self.artwork, True))
+        self.factory.assert_called_once_with("test-tv")
+        self.client.metadata.assert_called_once_with(
+            self.artwork.content_id
+        )
+        self.assertEqual(self.client.current.call_count, 2)
+
+    def test_unknown_artwork_skips_inventory(self):
+        result = _current("test-tv", {})
+
+        self.assertEqual(result, (self.artwork, False))
+        self.client.metadata.assert_not_called()
+        self.client.current.assert_called_once_with()
+
+    def test_read_without_ownership_check(self):
+        result = _current("test-tv")
+
+        self.assertEqual(result, (self.artwork, False))
+        self.client.metadata.assert_not_called()
+
+    def test_missing_metadata_is_not_owned(self):
+        self.client.metadata.return_value = None
+
+        result = _current(
+            "test-tv",
+            {self.artwork.content_id: self.metadata},
+        )
+
+        self.assertEqual(result, (self.artwork, False))
+
+    def test_changed_metadata_is_not_owned(self):
+        self.client.metadata.return_value = ArtworkMetadata(
+            image_date="2026:12:24 22:00:00",
+            width=3840,
+            height=2160,
+            content_type="mobile",
+        )
+
+        result = _current(
+            "test-tv",
+            {self.artwork.content_id: self.metadata},
+        )
+
+        self.assertEqual(result, (self.artwork, False))
+
+    def test_manual_selection_during_verification(self):
+        self.client.current.side_effect = [
+            self.artwork,
+            Artwork("OTHER"),
+        ]
+
+        with self.assertRaises(ManualSelectionError):
+            _current(
+                "test-tv",
+                {self.artwork.content_id: self.metadata},
+            )
+
+    def test_connection_failure_is_not_unknown_ownership(self):
+        self.client.metadata.side_effect = (
+            exceptions.ConnectionFailure("Connection lost")
+        )
+
+        with self.assertRaises(exceptions.ConnectionFailure):
+            _current(
+                "test-tv",
+                {self.artwork.content_id: self.metadata},
+            )
 
 
 if __name__ == "__main__":

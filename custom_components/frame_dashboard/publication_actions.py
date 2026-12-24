@@ -34,6 +34,11 @@ def async_register_publication_actions(
                 f"Dashboard publication failed: {err}"
             ) from err
 
+    async def handle_acknowledge_pending_upload(
+        call: ServiceCall,
+    ) -> None:
+        await controller.async_acknowledge_pending_upload()
+
     async def handle_restore(call: ServiceCall) -> None:
         try:
             await controller.async_restore()
@@ -58,6 +63,13 @@ def async_register_publication_actions(
 
     hass.services.async_register(
         DOMAIN,
+        "acknowledge_pending_upload",
+        handle_acknowledge_pending_upload,
+        schema=vol.Schema({}),
+    )
+
+    hass.services.async_register(
+        DOMAIN,
         "restore",
         handle_restore,
         schema=vol.Schema({}),
@@ -70,3 +82,7 @@ def async_unregister_publication_actions(
     """Unregister dashboard publication actions."""
     hass.services.async_remove(DOMAIN, "publish")
     hass.services.async_remove(DOMAIN, "restore")
+    hass.services.async_remove(
+        DOMAIN,
+        "acknowledge_pending_upload",
+    )

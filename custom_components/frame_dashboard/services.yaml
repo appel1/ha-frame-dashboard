@@ -7,7 +7,7 @@ preview:
       name: Background filename
       description: >
         Optional filename of a background image.
-        If omitted, the first available image is used.
+        If omitted, the configured image selection is used.
       required: false
       example: "photo1.jpg"
       selector:
@@ -23,7 +23,7 @@ publish:
       name: Background filename
       description: >
         Optional filename of a background image.
-        If omitted, the first available image is used.
+        If omitted, the configured image selection is used.
       required: false
       example: "photo1.jpg"
       selector:
@@ -33,4 +33,13 @@ restore:
   name: Restore artwork
   description: >
     Restore the artwork displayed before the dashboard was published.
-    Does nothing if a dashboard image is not currently displayed.
+    Disables automatic updates. Artwork is only replaced if
+    the currently displayed dashboard image has verified ownership.
+
+acknowledge_pending_upload:
+  name: Acknowledge pending upload
+  description: >
+    Clear the safety lock after an uncertain artwork upload.
+    Inspect the TV artwork library before using this action.
+    This action does not delete artwork or claim ownership of
+    unregistered images. Automatic uploads may resume afterwards.

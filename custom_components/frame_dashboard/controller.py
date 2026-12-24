@@ -61,6 +61,7 @@ class DashboardController:
         self._storage = storage
         self._lock = asyncio.Lock()
         self._action_lock = asyncio.Lock()
+        self._stopping = False
 
         self.signal = f"{DOMAIN}_{entry.entry_id}_updated"
 
@@ -69,6 +70,28 @@ class DashboardController:
         self.runtime = RuntimeStatus()
         self.scheduler = DashboardScheduler(hass, self)
         self._last_attempt: datetime | None = None
+
+    @callback
+    def async_start(self) -> None:
+        """Allow dashboard actions and start scheduling."""
+        self._stopping = False
+        self.scheduler.async_start()
+
+    async def async_stop(self) -> None:
+        """Reject new actions and wait for ongoing work."""
+        self._stopping = True
+
+        await self.scheduler.async_stop()
+
+        async with self._action_lock:
+            pass
+
+    def _ensure_running(self) -> None:
+        """Reject actions while the integration is unloading."""
+        if self._stopping:
+            raise HomeAssistantError(
+                "Frame Dashboard is unloading"
+            )
 
     @property
     def background_directory(self) -> Path:
@@ -273,20 +296,22 @@ class DashboardController:
     ) -> None:
         """Explicitly publish or resume the dashboard."""
         async with self._action_lock:
-            await self._async_publish(filename)
-
+            self._ensure_running()
             await self.async_update_settings(
                 restore_pending=False,
             )
+
+            await self._async_publish(filename)
 
     async def async_next_image(self) -> None:
         """Explicitly advance to the next background."""
         async with self._action_lock:
-            await self._async_publish(advance=True)
-
+            self._ensure_running()
             await self.async_update_settings(
                 restore_pending=False,
             )
+
+            await self._async_publish(advance=True)
 
     async def _async_restore(self, *, automatic=False) -> None:
         """Attempt to restore artwork without losing pending state."""
@@ -320,9 +345,16 @@ class DashboardController:
             next_rotation=None,
         )
 
+    async def async_acknowledge_pending_upload(self) -> None:
+        """Acknowledge an uncertain artwork upload."""
+        async with self._action_lock:
+            self._ensure_running()
+            await self.publisher.async_acknowledge_pending_upload()
+
     async def async_restore(self) -> None:
         """Disable automatic updates and restore original artwork."""
         async with self._action_lock:
+            self._ensure_running()
             await self.async_update_settings(
                 enabled=False,
                 activation_pending=False,
@@ -344,6 +376,7 @@ class DashboardController:
     async def async_set_enabled(self, enabled: bool) -> None:
         """Enable or disable automatic dashboard updates."""
         async with self._action_lock:
+            self._ensure_running()
             if enabled:
                 await self.async_update_settings(
                     enabled=True,
@@ -377,10 +410,13 @@ class DashboardController:
 
     async def async_scheduled_update(self) -> None:
         """Perform due automatic work."""
-        if self._action_lock.locked():
+        if self._stopping or self._action_lock.locked():
             return
 
         async with self._action_lock:
+            if self._stopping:
+                return
+
             now = datetime.now(UTC)
             settings = self.settings
 

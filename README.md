@@ -26,7 +26,8 @@ Rather than displaying a conventional dashboard, it renders information directly
 - Automatic publication while the TV is in Art Mode.
 - Respect for manually selected artwork.
 - Restoration of the original artwork.
-- Tracking and cleanup of images uploaded by the integration.
+- Verified ownership and safe cleanup of uploaded dashboard images.
+- Persistent upload protection when an upload has an uncertain outcome.
 
 ## Design philosophy
 
@@ -277,28 +278,103 @@ Disable automatic dashboard updates and restore the original artwork.
 action: frame_dashboard.restore
 ```
 
+### frame_dashboard.acknowledge_pending_upload
+
+Clear the persistent safety lock after an uncertain artwork upload.
+
+Inspect the TV artwork library before using this action.
+
+```yaml
+action: frame_dashboard.acknowledge_pending_upload
+```
+
+This action does not delete artwork, claim ownership of unregistered
+images or immediately publish a new dashboard. Automatic publication
+may resume at the next scheduled update if enabled.
+
 ## Artwork management
 
 Frame Dashboard is designed to coexist with the normal Art Mode
 experience.
 
+### Artwork ownership
+
 The integration remembers the artwork displayed before taking over
-the screen and tracks the identifiers of images it uploads.
+the screen and persistently tracks the images it uploads.
 
-When replacing dashboard images, it attempts to remove previously
-uploaded dashboard images that are no longer needed.
+Ownership verification uses both the artwork identifier and metadata
+reported by the TV, including the image date, dimensions and content type.
 
-It does not intentionally delete unrelated artwork or the currently
-displayed image.
+Before deleting previously uploaded artwork, the integration verifies
+that its metadata still matches the recorded metadata.
+
+The integration protects the original artwork and the currently
+displayed image during cleanup.
+
+Images with missing or conflicting ownership metadata are not
+automatically deleted.
+
+### Manual artwork selection
 
 Automatic updates respect manually selected artwork. If the integration
 detects that unrelated artwork has been selected, automatic publication
 is paused until explicitly resumed.
 
 When the TV is unavailable or not in Art Mode, automatic publication
-waits and retries later.
+waits and retries later, subject to the upload safety checks.
+
+### Upload safety
+
+Frame Dashboard limits the number of registered dashboard images with
+ownership metadata to five.
+
+If this limit is reached, the integration attempts safe cleanup before
+allowing another upload. Publication is blocked if cleanup cannot free
+sufficient space.
+
+This is an integration safety limit, not a Samsung storage limit.
+
+Before starting an upload, the integration persistently records that
+an upload is pending. This marker is cleared when the uploaded image
+has been verified and its ownership metadata has been saved.
+
+If an upload has an uncertain outcome, further uploads are blocked,
+including after a Home Assistant restart.
+
+Inspect the TV artwork library and use
+`frame_dashboard.acknowledge_pending_upload` to clear the safety lock.
+
+Unused or unregistered dashboard images may need to be removed manually.
+The integration does not automatically claim ownership of these images.
+
+### Integration reload and shutdown
+
+During integration unload, new publication actions are rejected and
+ongoing publication operations are allowed to finish.
+
+An unload may therefore need to wait for an ongoing TV operation or
+its connection timeout.
+
+### Upgrading from earlier development versions
+
+Earlier versions may have registered dashboard images without
+ownership metadata. These images are retained in the publication
+state but are not considered verified dashboard artwork.
+
+Before upgrading, manually select your preferred original artwork
+on the TV and disable automatic dashboard publication.
+
+After upgrading and restarting Home Assistant, enable the dashboard
+again while the TV is in Art Mode.
+
+Older dashboard images may need to be removed manually.
+
+### API limitations
 
 Artwork management depends on the behaviour of the Samsung Art Mode API.
+Metadata verification reduces the risk of incorrect artwork ownership
+but is not a cryptographic proof of image identity.
+
 Unexpected API responses, interrupted uploads or connection failures
 may leave unused dashboard images on the TV.
 
@@ -334,6 +410,14 @@ Do not expose the TV's Art Mode API directly to the internet.
 - Make sure the TV is in Art Mode.
 - Check the dashboard status and last error sensors.
 - Check whether manually selected artwork has paused automatic updates.
+
+### Publication is blocked after an uncertain upload
+
+- Disable automatic dashboard updates while investigating.
+- Inspect the TV artwork library for unused dashboard images.
+- Remove unwanted images manually if necessary.
+- Run `frame_dashboard.acknowledge_pending_upload`.
+- Enable automatic updates or explicitly publish the dashboard again.
 
 ### The preview cannot be generated
 

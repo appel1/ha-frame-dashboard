@@ -117,8 +117,19 @@ class ArtClient:
 
     def metadata(self, content_id: str) -> ArtworkMetadata | None:
         """Return consistent identity metadata for an artwork."""
+        return self.metadata_from_inventory(
+            content_id,
+            self.available(),
+        )
+
+    @staticmethod
+    def metadata_from_inventory(
+        content_id: str,
+        inventory: list[dict],
+    ) -> ArtworkMetadata | None:
+        """Resolve identity metadata from a validated inventory."""
         matches = [
-            item for item in self.available()
+            item for item in inventory
             if item["content_id"] == content_id
         ]
 

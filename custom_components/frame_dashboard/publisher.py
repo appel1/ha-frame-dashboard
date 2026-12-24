@@ -23,28 +23,34 @@ from .storage import PublicationState, PublicationStorage
 
 _LOGGER = logging.getLogger(__name__)
 
-
-def _current(host: str) -> Artwork:
-    with ArtClient(host) as client:
-        return client.current()
+MAX_TRACKED_IMAGES = 5
 
 
-def _verify_identity(
+def _current(
     host: str,
-    artwork: Artwork,
-    metadata: ArtworkMetadata,
-) -> bool:
-    """Verify the identity of the currently displayed artwork."""
+    known_metadata: dict[str, ArtworkMetadata] | None = None,
+) -> tuple[Artwork, bool]:
+    """Read current artwork and verify ownership in one connection."""
     with ArtClient(host) as client:
-        if client.current() != artwork:
-            return False
+        artwork = client.current()
+
+        metadata = (
+            known_metadata.get(artwork.content_id)
+            if known_metadata is not None
+            else None
+        )
+
+        if metadata is None:
+            return artwork, False
 
         actual = client.metadata(artwork.content_id)
 
-        return (
-            actual == metadata
-            and client.current() == artwork
-        )
+        if client.current() != artwork:
+            raise ManualSelectionError(
+                "Current artwork changed during verification"
+            )
+
+        return artwork, actual == metadata
 
 
 def _upload(
@@ -74,10 +80,19 @@ def _select(
                 "Current artwork changed before selection"
             )
 
+        inventory = (
+            client.available()
+            if expected_metadata is not None
+            or target_metadata is not None
+            else []
+        )
+
         if (
             expected_metadata is not None
-            and client.metadata(expected.content_id)
-            != expected_metadata
+            and ArtClient.metadata_from_inventory(
+                expected.content_id,
+                inventory,
+            ) != expected_metadata
         ):
             raise ManualSelectionError(
                 "Current artwork identity changed before selection"
@@ -85,8 +100,10 @@ def _select(
 
         if (
             target_metadata is not None
-            and client.metadata(artwork.content_id)
-            != target_metadata
+            and ArtClient.metadata_from_inventory(
+                artwork.content_id,
+                inventory,
+            ) != target_metadata
         ):
             raise ArtworkVerificationError(
                 "Target artwork identity changed before selection"
@@ -175,27 +192,22 @@ class Publisher:
                 "Art Mode connection unavailable"
             ) from err
 
-    async def _async_is_owned(
+    async def _async_current(
         self,
-        state: PublicationState,
-        artwork: Artwork,
-    ) -> bool:
-        """Check whether an artwork has verified ownership."""
-        if artwork.content_id not in state.owned_images:
-            return False
-
-        metadata = state.image_metadata.get(
-            artwork.content_id
+        state: PublicationState | None = None,
+    ) -> tuple[Artwork, bool]:
+        """Read current artwork with optional ownership verification."""
+        metadata = (
+            {
+                content_id: value
+                for content_id, value in state.image_metadata.items()
+                if content_id in state.owned_images
+            }
+            if state is not None
+            else None
         )
 
-        if metadata is None:
-            return False
-
-        return await self._run(
-            _verify_identity,
-            artwork,
-            metadata,
-        )
+        return await self._run(_current, metadata)
 
     async def async_check_ready(
         self,
@@ -204,15 +216,18 @@ class Publisher:
     ) -> None:
         """Check whether publication is possible without changing the TV."""
         async with self._lock:
-            current = await self._run(_current)
+            state = (
+                await self._storage.async_load()
+                if only_if_owned
+                else None
+            )
 
-            if only_if_owned:
-                state = await self._storage.async_load()
+            _, owned = await self._async_current(state)
 
-                if not await self._async_is_owned(state, current):
-                    raise ManualSelectionError(
-                        "The current artwork is not owned by Frame Dashboard"
-                    )
+            if only_if_owned and not owned:
+                raise ManualSelectionError(
+                    "The current artwork is not owned by Frame Dashboard"
+                )
 
     async def async_publish(
         self,
@@ -223,9 +238,7 @@ class Publisher:
         """Publish a rendered dashboard."""
         async with self._lock:
             state = await self._storage.async_load()
-            current = await self._run(_current)
-
-            owned = await self._async_is_owned(state, current)
+            current, owned = await self._async_current(state)
 
             if only_if_owned and not owned:
                 raise ManualSelectionError(
@@ -242,6 +255,13 @@ class Publisher:
                 _LOGGER.debug("Dashboard is unchanged")
                 return
 
+            if state.upload_pending:
+                raise HomeAssistantError(
+                    "A previous artwork upload has an uncertain outcome. "
+                    "Inspect the TV artwork library and acknowledge "
+                    "the pending upload before publishing again."
+                )
+
             if not owned:
                 state.original = current
                 await self._storage.async_save(state)
@@ -250,6 +270,21 @@ class Publisher:
                 raise HomeAssistantError(
                     "Original artwork is unknown"
                 )
+
+            if len(state.image_metadata) >= MAX_TRACKED_IMAGES:
+                await self._async_cleanup(
+                    state,
+                    keep=current.content_id,
+                )
+
+                if len(state.image_metadata) >= MAX_TRACKED_IMAGES:
+                    raise HomeAssistantError(
+                        "Dashboard artwork limit reached. "
+                        "Previous uploads could not be safely removed."
+                    )
+
+            state.upload_pending = True
+            await self._storage.async_save(state)
 
             uploaded = await self._run(
                 _upload,
@@ -273,6 +308,7 @@ class Publisher:
 
             state.owned_images.add(content_id)
             state.image_metadata[content_id] = uploaded.metadata
+            state.upload_pending = False
             await self._storage.async_save(state)
 
             selected = await self._run(
@@ -307,13 +343,26 @@ class Publisher:
                 keep=content_id,
             )
 
+    async def async_acknowledge_pending_upload(self) -> None:
+        """Clear an uncertain upload after manual inspection."""
+        async with self._lock:
+            state = await self._storage.async_load()
+
+            if not state.upload_pending:
+                return
+
+            state.upload_pending = False
+            await self._storage.async_save(state)
+
+            _LOGGER.info("Pending artwork upload acknowledged")
+
     async def async_restore(self) -> None:
         """Restore the original artwork."""
         async with self._lock:
             state = await self._storage.async_load()
-            current = await self._run(_current)
+            current, owned = await self._async_current(state)
 
-            if not await self._async_is_owned(state, current):
+            if not owned:
                 _LOGGER.info(
                     "Dashboard is not currently displayed"
                 )

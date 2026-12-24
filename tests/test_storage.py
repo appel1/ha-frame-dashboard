@@ -68,6 +68,7 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state.active_image, "MY_F0001")
         self.assertEqual(state.active_hash, "old-hash")
         self.assertEqual(state.image_metadata, {})
+        self.assertFalse(state.upload_pending)
 
     async def test_load_verified_metadata(self):
         self.store.async_load.return_value = {
@@ -107,6 +108,7 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
             "owned_images": ["MY_F0001", "MY_F0002"],
             "active_image": "MY_F0002",
             "active_hash": "test-hash",
+            "upload_pending": False,
             "image_metadata": {
                 "MY_F0002": asdict(self.metadata),
             },
@@ -132,6 +134,19 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
         loaded_state = await self.storage.async_load()
 
         self.assertEqual(loaded_state, original_state)
+
+    async def test_pending_upload_survives_roundtrip(self):
+        state = PublicationState(upload_pending=True)
+
+        await self.storage.async_save(state)
+
+        self.store.async_load.return_value = (
+            self.store.async_save.call_args.args[0]
+        )
+
+        loaded = await self.storage.async_load()
+
+        self.assertTrue(loaded.upload_pending)
 
     async def test_metadata_is_not_shared_between_states(self):
         first = PublicationState()

@@ -1,5 +1,6 @@
 """Tests for dashboard controller state transitions."""
 
+import asyncio
 import sys
 import types
 import unittest
@@ -23,6 +24,7 @@ from frame_dashboard.controller import DashboardController
 from frame_dashboard.publisher import ManualSelectionError, TVUnavailableError
 from frame_dashboard.runtime import DashboardStatus
 from frame_dashboard.settings import DashboardSettings
+from homeassistant.exceptions import HomeAssistantError
 
 
 class ControllerTests(unittest.IsolatedAsyncioTestCase):
@@ -457,6 +459,159 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await self.controller.async_scheduled_update()
 
         self.publisher.async_publish.assert_awaited_once()
+
+
+    async def test_unload_rejects_manual_actions(self):
+        await self.controller.async_stop()
+
+        for action in (
+            self.controller.async_publish,
+            self.controller.async_next_image,
+            self.controller.async_restore,
+            self.controller.async_acknowledge_pending_upload,
+            lambda: self.controller.async_set_enabled(True),
+            lambda: self.controller.async_set_enabled(False),
+        ):
+            with self.subTest(action=action), self.assertRaisesRegex(
+                HomeAssistantError,
+                "unloading",
+            ):
+                await action()
+
+        self.publisher.async_publish.assert_not_awaited()
+        self.publisher.async_restore.assert_not_awaited()
+        self.publisher.async_acknowledge_pending_upload.assert_not_awaited()
+        self.storage.async_save.assert_not_awaited()
+
+    async def test_unload_skips_scheduled_updates(self):
+        self.configure(enabled=True)
+
+        await self.controller.async_stop()
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_check_ready.assert_not_awaited()
+        self.publisher.async_publish.assert_not_awaited()
+
+    async def test_unload_waits_for_publication(self):
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def publish(*args, **kwargs):
+            started.set()
+            await release.wait()
+
+        self.publisher.async_publish.side_effect = publish
+
+        publication = asyncio.create_task(
+            self.controller.async_publish()
+        )
+
+        await asyncio.wait_for(started.wait(), timeout=1)
+
+        stopping = asyncio.create_task(
+            self.controller.async_stop()
+        )
+
+        try:
+            await asyncio.sleep(0)
+            self.assertTrue(self.controller._stopping)
+            self.assertFalse(stopping.done())
+        finally:
+            release.set()
+            await asyncio.gather(publication, stopping)
+
+        self.assertEqual(
+            self.controller.runtime.status,
+            DashboardStatus.ACTIVE,
+        )
+
+    async def test_queued_action_is_rejected_during_unload(self):
+        async with self.controller._action_lock:
+            publication = asyncio.create_task(
+                self.controller.async_publish()
+            )
+
+            await asyncio.sleep(0)
+
+            stopping = asyncio.create_task(
+                self.controller.async_stop()
+            )
+
+            await asyncio.sleep(0)
+
+        try:
+            with self.assertRaisesRegex(
+                HomeAssistantError,
+                "unloading",
+            ):
+                await publication
+        finally:
+            await stopping
+
+        self.publisher.async_publish.assert_not_awaited()
+
+    async def test_restart_after_failed_unload_allows_actions(self):
+        self.controller.scheduler.async_start = Mock()
+
+        await self.controller.async_stop()
+
+        self.controller.async_start()
+
+        await self.controller.async_publish()
+
+        self.controller.scheduler.async_start.assert_called_once()
+        self.publisher.async_publish.assert_awaited_once()
+
+
+    async def test_failed_manual_publish_cancels_pending_restore(self):
+        self.configure(restore_pending=True)
+
+        self.publisher.async_publish.side_effect = (
+            TVUnavailableError("TV unavailable")
+        )
+
+        with self.assertRaises(TVUnavailableError):
+            await self.controller.async_publish()
+
+        self.assertFalse(self.controller.settings.restore_pending)
+
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_restore.assert_not_awaited()
+
+    async def test_failed_next_image_cancels_pending_restore(self):
+        self.configure(restore_pending=True)
+
+        self.publisher.async_publish.side_effect = (
+            TVUnavailableError("TV unavailable")
+        )
+
+        with self.assertRaises(TVUnavailableError):
+            await self.controller.async_next_image()
+
+        self.assertFalse(self.controller.settings.restore_pending)
+
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_restore.assert_not_awaited()
+
+    async def test_pending_restore_is_cancelled_before_preflight(self):
+        self.configure(restore_pending=True)
+
+        async def check_ready(**kwargs):
+            self.assertFalse(
+                self.controller.settings.restore_pending
+            )
+            self.storage.async_save.assert_awaited_once()
+            raise ArtModeError("Not in Art Mode")
+
+        self.publisher.async_check_ready.side_effect = check_ready
+
+        with self.assertRaises(ArtModeError):
+            await self.controller.async_publish()
+
+        self.assertFalse(self.controller.settings.restore_pending)
+        self.publisher.async_publish.assert_not_awaited()
 
 
 if __name__ == "__main__":
