@@ -2,7 +2,10 @@
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime
+from io import BytesIO
 
+from PIL import Image
 from samsungtvws import SamsungTVWS, exceptions
 
 _LOGGER = logging.getLogger(__name__)
@@ -10,6 +13,10 @@ _LOGGER = logging.getLogger(__name__)
 
 class ArtModeError(RuntimeError):
     """The TV is not available in Art Mode."""
+
+
+class ArtworkVerificationError(RuntimeError):
+    """Artwork identity could not be verified."""
 
 
 @dataclass(frozen=True)
@@ -26,6 +33,14 @@ class ArtworkMetadata:
     width: int
     height: int
     content_type: str
+
+
+@dataclass(frozen=True)
+class UploadedArtwork:
+    """An uploaded artwork with verified identity metadata."""
+
+    content_id: str
+    metadata: ArtworkMetadata
 
 
 class ArtClient:
@@ -78,16 +93,126 @@ class ArtClient:
             category_id=result.get("category_id"),
         )
 
-    def upload(self, image: bytes) -> str:
-        """Upload a JPEG without explicitly selecting it."""
+    def available(self) -> list[dict]:
+        """Return the available artwork inventory."""
+        self.require_art_mode()
+        result = self._art.available()
+
+        if not isinstance(result, list):
+            raise ArtworkVerificationError(
+                "Invalid artwork inventory"
+            )
+
+        for item in result:
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get("content_id"), str)
+                or not item["content_id"]
+            ):
+                raise ArtworkVerificationError(
+                    "Invalid artwork inventory entry"
+                )
+
+        return result
+
+    def metadata(self, content_id: str) -> ArtworkMetadata | None:
+        """Return consistent identity metadata for an artwork."""
+        matches = [
+            item for item in self.available()
+            if item["content_id"] == content_id
+        ]
+
+        if not matches:
+            return None
+
+        metadata = set()
+
+        for item in matches:
+            image_date = item.get("image_date")
+            width = item.get("width")
+            height = item.get("height")
+            content_type = item.get("content_type")
+
+            if (
+                not isinstance(image_date, str)
+                or not image_date
+                or type(width) is not int
+                or width <= 0
+                or type(height) is not int
+                or height <= 0
+                or not isinstance(content_type, str)
+                or not content_type
+            ):
+                raise ArtworkVerificationError(
+                    f"Incomplete artwork metadata for {content_id}"
+                )
+
+            metadata.add(ArtworkMetadata(
+                image_date=image_date,
+                width=width,
+                height=height,
+                content_type=content_type,
+            ))
+
+        if len(metadata) != 1:
+            raise ArtworkVerificationError(
+                f"Conflicting artwork metadata for {content_id}"
+            )
+
+        return metadata.pop()
+
+    def upload(self, image: bytes) -> UploadedArtwork:
+        """Upload and verify a JPEG without selecting it."""
         self.require_art_mode()
 
-        return self._art.upload(
+        with Image.open(BytesIO(image)) as source:
+            if source.format != "JPEG":
+                raise ValueError("Expected a JPEG image")
+
+            width, height = source.size
+
+        existing_ids = {
+            item["content_id"] for item in self.available()
+        }
+
+        image_date = datetime.now().strftime(
+            "%Y:%m:%d %H:%M:%S"
+        )
+
+        expected = ArtworkMetadata(
+            image_date=image_date,
+            width=width,
+            height=height,
+            content_type="mobile",
+        )
+
+        self.require_art_mode()
+
+        content_id = self._art.upload(
             image,
             matte="none",
             portrait_matte="none",
             file_type="jpg",
-            date="2026:01:02 03:04:05",
+            date=image_date,
+        )
+
+        if (
+            not isinstance(content_id, str)
+            or not content_id
+            or content_id in existing_ids
+        ):
+            raise ArtworkVerificationError(
+                "TV returned an unexpected artwork ID"
+            )
+
+        if self.metadata(content_id) != expected:
+            raise ArtworkVerificationError(
+                f"Could not verify uploaded artwork {content_id}"
+            )
+
+        return UploadedArtwork(
+            content_id=content_id,
+            metadata=expected,
         )
 
     def select(self, artwork: Artwork) -> None:

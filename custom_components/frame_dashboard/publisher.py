@@ -12,8 +12,14 @@ from websocket import (
     WebSocketTimeoutException,
 )
 
-from .art_client import ArtClient, Artwork
-from .storage import PublicationStorage
+from .art_client import (
+    ArtClient,
+    Artwork,
+    ArtworkMetadata,
+    ArtworkVerificationError,
+    UploadedArtwork,
+)
+from .storage import PublicationState, PublicationStorage
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -23,14 +29,32 @@ def _current(host: str) -> Artwork:
         return client.current()
 
 
+def _verify_identity(
+    host: str,
+    artwork: Artwork,
+    metadata: ArtworkMetadata,
+) -> bool:
+    """Verify the identity of the currently displayed artwork."""
+    with ArtClient(host) as client:
+        if client.current() != artwork:
+            return False
+
+        actual = client.metadata(artwork.content_id)
+
+        return (
+            actual == metadata
+            and client.current() == artwork
+        )
+
+
 def _upload(
     host: str,
     image: bytes,
     expected: Artwork,
-) -> str:
+) -> UploadedArtwork:
     with ArtClient(host) as client:
         if client.current() != expected:
-            raise HomeAssistantError(
+            raise ManualSelectionError(
                 "Current artwork changed before upload"
             )
 
@@ -41,11 +65,36 @@ def _select(
     host: str,
     artwork: Artwork,
     expected: Artwork,
+    expected_metadata: ArtworkMetadata | None = None,
+    target_metadata: ArtworkMetadata | None = None,
 ) -> Artwork:
     with ArtClient(host) as client:
         if client.current() != expected:
-            raise HomeAssistantError(
+            raise ManualSelectionError(
                 "Current artwork changed before selection"
+            )
+
+        if (
+            expected_metadata is not None
+            and client.metadata(expected.content_id)
+            != expected_metadata
+        ):
+            raise ManualSelectionError(
+                "Current artwork identity changed before selection"
+            )
+
+        if (
+            target_metadata is not None
+            and client.metadata(artwork.content_id)
+            != target_metadata
+        ):
+            raise ArtworkVerificationError(
+                "Target artwork identity changed before selection"
+            )
+
+        if client.current() != expected:
+            raise ManualSelectionError(
+                "Current artwork changed during verification"
             )
 
         client.select(artwork)
@@ -57,11 +106,27 @@ def _delete(
     host: str,
     content_id: str,
     expected_id: str,
+    metadata: ArtworkMetadata,
 ) -> None:
     with ArtClient(host) as client:
         if client.current().content_id != expected_id:
             raise HomeAssistantError(
                 "Current artwork changed before cleanup"
+            )
+
+        actual = client.metadata(content_id)
+
+        if actual is None:
+            return
+
+        if actual != metadata:
+            raise ArtworkVerificationError(
+                f"Artwork identity changed for {content_id}"
+            )
+
+        if client.current().content_id != expected_id:
+            raise HomeAssistantError(
+                "Current artwork changed during cleanup"
             )
 
         client.delete(content_id)
@@ -110,6 +175,28 @@ class Publisher:
                 "Art Mode connection unavailable"
             ) from err
 
+    async def _async_is_owned(
+        self,
+        state: PublicationState,
+        artwork: Artwork,
+    ) -> bool:
+        """Check whether an artwork has verified ownership."""
+        if artwork.content_id not in state.owned_images:
+            return False
+
+        metadata = state.image_metadata.get(
+            artwork.content_id
+        )
+
+        if metadata is None:
+            return False
+
+        return await self._run(
+            _verify_identity,
+            artwork,
+            metadata,
+        )
+
     async def async_check_ready(
         self,
         *,
@@ -122,7 +209,7 @@ class Publisher:
             if only_if_owned:
                 state = await self._storage.async_load()
 
-                if current.content_id not in state.owned_images:
+                if not await self._async_is_owned(state, current):
                     raise ManualSelectionError(
                         "The current artwork is not owned by Frame Dashboard"
                     )
@@ -138,10 +225,9 @@ class Publisher:
             state = await self._storage.async_load()
             current = await self._run(_current)
 
-            if (
-                only_if_owned
-                and current.content_id not in state.owned_images
-            ):
+            owned = await self._async_is_owned(state, current)
+
+            if only_if_owned and not owned:
                 raise ManualSelectionError(
                     "The current artwork is not owned by Frame Dashboard"
                 )
@@ -150,13 +236,13 @@ class Publisher:
 
             if (
                 current.content_id == state.active_image
-                and current.content_id in state.owned_images
+                and owned
                 and digest == state.active_hash
             ):
                 _LOGGER.debug("Dashboard is unchanged")
                 return
 
-            if current.content_id not in state.owned_images:
+            if not owned:
                 state.original = current
                 await self._storage.async_save(state)
 
@@ -165,11 +251,12 @@ class Publisher:
                     "Original artwork is unknown"
                 )
 
-            content_id = await self._run(
+            uploaded = await self._run(
                 _upload,
                 image,
                 current,
             )
+            content_id = uploaded.content_id
 
             if (
                 not content_id
@@ -185,12 +272,19 @@ class Publisher:
                 )
 
             state.owned_images.add(content_id)
+            state.image_metadata[content_id] = uploaded.metadata
             await self._storage.async_save(state)
 
             selected = await self._run(
                 _select,
                 Artwork(content_id),
                 current,
+                (
+                    state.image_metadata[current.content_id]
+                    if owned
+                    else None
+                ),
+                uploaded.metadata,
             )
 
             if selected.content_id != content_id:
@@ -219,7 +313,7 @@ class Publisher:
             state = await self._storage.async_load()
             current = await self._run(_current)
 
-            if current.content_id not in state.owned_images:
+            if not await self._async_is_owned(state, current):
                 _LOGGER.info(
                     "Dashboard is not currently displayed"
                 )
@@ -234,6 +328,7 @@ class Publisher:
                 _select,
                 state.original,
                 current,
+                state.image_metadata[current.content_id],
             )
 
             if selected.content_id != state.original.content_id:
@@ -267,12 +362,29 @@ class Publisher:
         for content_id in sorted(
             state.owned_images - protected
         ):
+            metadata = state.image_metadata.get(content_id)
+
+            if metadata is None:
+                _LOGGER.debug(
+                    "Leaving unverified artwork %s on TV",
+                    content_id,
+                )
+                continue
+
             try:
                 await self._run(
                     _delete,
                     content_id,
                     keep,
+                    metadata,
                 )
+            except ArtworkVerificationError:
+                _LOGGER.warning(
+                    "Leaving artwork %s with unverifiable identity on TV",
+                    content_id,
+                )
+                continue
+
             except Exception:
                 _LOGGER.warning(
                     "Could not remove dashboard artwork %s",
@@ -282,4 +394,5 @@ class Publisher:
                 break
 
             state.owned_images.discard(content_id)
+            state.image_metadata.pop(content_id, None)
             await self._storage.async_save(state)
