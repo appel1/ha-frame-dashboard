@@ -120,7 +120,7 @@ async def async_resolve_agenda(
             continue
 
         if all_day:
-            label = item.get("all_day_label", "Heldag")
+            label = item.get("all_day_label", "All day")
         else:
             label = begins.strftime("%H:%M")
 
@@ -148,13 +148,13 @@ async def async_resolve_agenda(
             "type": "text",
             "text": item.get(
                 "more_label",
-                "+{count} ytterligare händelser",
+                "+{count} more events",
             ).format(count=remaining),
         })
 
     return {
         "type": "section",
-        "title": item.get("title", "Kalender"),
+        "title": item.get("title", "Calendar"),
         "items": children,
     }
 

@@ -64,6 +64,38 @@ class AgendaTests(unittest.IsolatedAsyncioTestCase):
             {**self.item, **options},
         )
 
+    async def test_default_title(self):
+        self.item.pop("title")
+
+        result = await self.resolve([])
+
+        self.assertEqual(result["title"], "Calendar")
+
+    async def test_default_multi_day_label(self):
+        result = await self.resolve(
+            [event("Holiday", "2026-06-16", "2026-06-17")],
+            days=2,
+        )
+
+        self.assertEqual(
+            result["items"][0]["items"][0]["text"],
+            "16/06 · All day",
+        )
+
+    async def test_default_more_label(self):
+        result = await self.resolve(
+            [
+                event("A", "2026-06-15", "2026-06-16"),
+                event("B", "2026-06-15", "2026-06-16"),
+            ],
+            max_items=1,
+        )
+
+        self.assertEqual(
+            result["items"][-1],
+            {"type": "text", "text": "+1 more events"},
+        )
+
     async def test_empty_calendar(self):
         result = await self.resolve([])
 

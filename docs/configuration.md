@@ -199,7 +199,6 @@ Display upcoming events from Home Assistant calendars.
   days: 1
   max_items: 5
   hide_completed: true
-  all_day_label: "All day"
   more_label: "+{count} more events"
 ```
 
@@ -211,8 +210,8 @@ Display upcoming events from Home Assistant calendars.
 | `day_offset` | Number of days to look ahead, from 0 to 7 |
 | `max_items` | Maximum number of displayed events, from 1 to 30 |
 | `hide_completed` | Hide events that have already ended |
-| `all_day_label` | Label for all-day events |
-| `more_label` | Message for additional events; supports `{count}` |
+| `all_day_label` | Optional label for all-day events. Single-day agendas display a calendar icon by default. Multi-day agendas default to `All day`. |
+| `more_label` | Message for additional events. Defaults to `+{count} more events`. |
 | `icon` | Icon used for events converted into messages |
 | `messages` | Mapping of event summaries to custom messages |
 

@@ -57,7 +57,6 @@ items:
     days: 1
     max_items: 5
     hide_completed: true
-    all_day_label: "All day"
     more_label: "+{count} more events"
 
   - type: section
