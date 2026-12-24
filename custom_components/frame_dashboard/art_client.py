@@ -18,6 +18,16 @@ class Artwork:
     category_id: str | None = None
 
 
+@dataclass(frozen=True)
+class ArtworkMetadata:
+    """Identity metadata for a verified uploaded artwork."""
+
+    image_date: str
+    width: int
+    height: int
+    content_type: str
+
+
 class ArtClient:
     """Synchronous client for Samsung Art Mode."""
 
@@ -77,6 +87,7 @@ class ArtClient:
             matte="none",
             portrait_matte="none",
             file_type="jpg",
+            date="2026:01:02 03:04:05",
         )
 
     def select(self, artwork: Artwork) -> None:

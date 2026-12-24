@@ -5,7 +5,7 @@ from dataclasses import asdict, dataclass, field
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from .art_client import Artwork
+from .art_client import Artwork, ArtworkMetadata
 from .const import DOMAIN
 
 STORAGE_VERSION = 1
@@ -17,6 +17,9 @@ class PublicationState:
     owned_images: set[str] = field(default_factory=set)
     active_image: str | None = None
     active_hash: str | None = None
+    image_metadata: dict[str, ArtworkMetadata] = field(
+        default_factory=dict
+    )
 
 
 class PublicationStorage:
@@ -43,6 +46,11 @@ class PublicationStorage:
             owned_images=set(data.get("owned_images", [])),
             active_image=data.get("active_image"),
             active_hash=data.get("active_hash"),
+            image_metadata={
+                content_id: ArtworkMetadata(**metadata)
+                for content_id, metadata in
+                data.get("image_metadata", {}).items()
+            },
         )
 
     async def async_save(self, state: PublicationState) -> None:
@@ -56,4 +64,9 @@ class PublicationStorage:
             "owned_images": sorted(state.owned_images),
             "active_image": state.active_image,
             "active_hash": state.active_hash,
+            "image_metadata": {
+                content_id: asdict(metadata)
+                for content_id, metadata in
+                state.image_metadata.items()
+            },
         })
