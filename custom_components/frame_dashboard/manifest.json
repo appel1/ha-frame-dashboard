@@ -13,7 +13,7 @@
     "samsungtvws"
   ],
   "requirements": [
-    "samsungtvws[async,encrypted]==3.0.7"
+    "samsungtvws[async,encrypted]>=3.0.7"
   ],
   "version": "0.3.0"
 }
