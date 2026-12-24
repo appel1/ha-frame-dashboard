@@ -89,6 +89,19 @@ Text accompanied by an icon.
   text: "Laundry is finished"
 ```
 
+### Icon
+
+A standalone icon without accompanying text.
+
+```yaml
+- type: icon
+  icon: calendar
+  align: center
+```
+
+This component can be combined with other components in a row,
+for example to display an icon in a separate calendar column.
+
 ### Metric
 
 A prominent value with optional icons and a secondary label.
@@ -204,15 +217,15 @@ Display upcoming events from Home Assistant calendars.
 
 | Property | Description |
 | --- | --- |
-| `title` | Section heading |
+| `title` | Section heading. Defaults to `Calendar`. |
 | `calendars` | List of Home Assistant calendar entities |
-| `days` | Number of days to include, from 1 to 7 |
-| `day_offset` | Number of days to look ahead, from 0 to 7 |
-| `max_items` | Maximum number of displayed events, from 1 to 30 |
-| `hide_completed` | Hide events that have already ended |
+| `days` | Number of days to include, from 1 to 7. Defaults to `1`. |
+| `day_offset` | Number of days to look ahead, from 0 to 7. Defaults to `0`. |
+| `max_items` | Maximum number of displayed events, from 1 to 30. Defaults to `5`. |
+| `hide_completed` | Hide events that have already ended. Defaults to `true`. |
 | `all_day_label` | Optional label for all-day events. Single-day agendas display a calendar icon by default. Multi-day agendas default to `All day`. |
 | `more_label` | Message for additional events. Defaults to `+{count} more events`. |
-| `icon` | Icon used for events converted into messages |
+| `icon` | Icon used for events converted into messages. Defaults to `calendar`. |
 | `messages` | Mapping of event summaries to custom messages |
 
 Events from multiple calendars can be combined.
@@ -240,7 +253,7 @@ standalone rendering.
 
 ## Alignment
 
-The heading, text, icon text, metric and notice components support:
+The heading, text, icon, icon text, metric and notice components support:
 
 ```yaml
 align: left

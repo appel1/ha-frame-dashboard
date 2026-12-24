@@ -11,38 +11,59 @@ overlay:
 
 items:
   - type: row
-    weights: [65, 35]
+    weights: [75, 25]
     items:
       - type: heading
-        text: "23 december"
-        subtitle: "ONSDAG · VECKA 52"
+        text: "23 December"
+        subtitle: "WEDNESDAY · WEEK 52"
 
       - type: metric
         icon: cloud
         value: "3°"
-        label: "Mulet"
+        label_icon: house
+        label: "21.5°"
+        align: right
+
+  - type: notice
+    icon: cloud-sun
+    text: "Rain expected to stop"
+    subtitle: "Around 10 AM"
 
   - type: divider
 
   - type: section
-    title: Kalender
+    title: Today
     items:
-      - type: icon_text
-        icon: calendar
-        text: "18:00 · Uppesittarkväll"
+      - type: row
+        weights: [25, 75]
+        items:
+          - type: icon
+            icon: calendar
+
+          - type: text
+            text: "School holidays"
+
+      - type: row
+        weights: [25, 75]
+        items:
+          - type: text
+            text: "18:00"
+
+          - type: text
+            text: "Family dinner"
 
   - type: section
-    title: Att komma ihåg
+    title: Reminders
     items:
       - type: icon_text
         icon: trash
-        text: "Ställ ut kärl 2 ikväll"
+        text: "Put the recycling bin out tonight"
 
       - type: icon_text
         icon: check-circle
-        text: "Diskmaskinen är klar"
+        text: "Dishwasher is finished"
 
       - type: notice
         icon: zap
-        text: "Billig el efter 22:00"
-        subtitle: "Bra läge att köra torktumlaren"
+        text: "Lower electricity prices after 22:00"
+        subtitle: "A good time to run the dryer"
