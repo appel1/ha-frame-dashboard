@@ -1,3 +1,10 @@
+# Example Frame Dashboard configuration for Home Assistant.
+#
+# Copy this file to /config/frame_dashboard/dashboard.yaml.
+# Replace the example entity IDs with entities from your installation.
+# Components with unavailable entities are automatically hidden
+# by the conditions in this example.
+
 background:
   fit: adaptive
   max_upscale: 2.0
@@ -11,7 +18,7 @@ overlay:
 
 items:
   - type: row
-    weights: [65, 35]
+    weights: [75, 25]
     items:
       - type: heading
         text: "{{ now().strftime('%d %B') }}"
@@ -19,6 +26,7 @@ items:
           {{ now().strftime('%A') | upper }}
           · WEEK {{ now().isocalendar()[1] }}
 
+      # Replace the weather and indoor temperature entities.
       - type: metric
         align: right
         condition: >-
@@ -49,6 +57,7 @@ items:
 
   - type: divider
 
+  # Replace calendar.family with your own calendar entity.
   - type: agenda
     title: Today
     condition: "{{ has_value('calendar.family') }}"
@@ -59,6 +68,32 @@ items:
     hide_completed: true
     more_label: "+{count} more events"
 
+  # Show tomorrow's events from 4 PM onwards.
+  - type: agenda
+    title: Tomorrow
+    condition: >-
+      {{ now().hour >= 16 and has_value('calendar.family') }}
+    calendars:
+      - calendar.family
+    day_offset: 1
+    days: 1
+    max_items: 3
+
+  # Match the event summary used by your waste collection calendar.
+  - type: agenda
+    title: Waste collection
+    condition: >-
+      {{ now().hour >= 16
+         and has_value('calendar.waste_collection') }}
+    calendars:
+      - calendar.waste_collection
+    day_offset: 1
+    days: 1
+    icon: trash
+    messages:
+      "Bin collection": "Put the bin out tonight"
+
+  # Adapt entity IDs and state values to your appliance integrations.
   - type: section
     title: Reminders
     items:
