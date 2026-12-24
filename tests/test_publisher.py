@@ -125,6 +125,46 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertIs(raised.exception, error)
 
+    async def test_storage_failure_stops_publication(self):
+        for failed_save, expected_operations in (
+            (1, [_current]),
+            (2, [_current]),
+            (3, [_current, _upload]),
+            (4, [_current, _upload, _select]),
+        ):
+            with self.subTest(failed_save=failed_save):
+                self.state = PublicationState()
+                self.storage.reset_mock()
+                self.storage.async_load.return_value = self.state
+                self.storage.async_save.side_effect = [
+                    *([None] * (failed_save - 1)),
+                    HomeAssistantError("Storage write failed"),
+                ]
+
+                self.run.reset_mock()
+                self.run.side_effect = [
+                    (self.original, False),
+                    UploadedArtwork(
+                        self.dashboard.content_id,
+                        self.metadata,
+                    ),
+                    self.dashboard,
+                ]
+
+                with self.assertRaisesRegex(
+                    HomeAssistantError,
+                    "Storage write failed",
+                ):
+                    await self.publisher.async_publish(b"dashboard")
+
+                self.assertEqual(
+                    [
+                        call.args[0]
+                        for call in self.run.await_args_list
+                    ],
+                    expected_operations,
+                )
+
     async def test_failed_selection_preserves_uploaded_image(self):
         self.run.side_effect = [
             (self.original, False),

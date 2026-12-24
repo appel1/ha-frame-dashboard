@@ -1,11 +1,16 @@
 """Tests for persistent artwork ownership."""
 
+import asyncio
+import json
 import sys
+import tempfile
 import types
 import unittest
 from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
+
+from homeassistant.exceptions import HomeAssistantError
 
 ROOT = (
     Path(__file__).resolve().parents[1]
@@ -32,8 +37,22 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+
+        self.store.path = str(Path(directory.name) / "publication.json")
+        self.store.key = "frame_dashboard.test-entry"
+        self.store.version = 1
+        self.store.minor_version = 1
+        self.store.async_save.side_effect = self._write_storage
+
+        self.hass = Mock()
+        self.hass.async_add_executor_job = AsyncMock(
+            side_effect=asyncio.to_thread,
+        )
+
         self.storage = PublicationStorage(
-            Mock(),
+            self.hass,
             "test-entry",
         )
 
@@ -45,6 +64,61 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
             height=2160,
             content_type="mobile",
         )
+
+    async def _write_storage(self, data):
+        Path(self.store.path).write_text(
+            json.dumps({
+                "key": self.store.key,
+                "version": self.store.version,
+                "minor_version": self.store.minor_version,
+                "data": data,
+            }),
+            encoding="utf-8",
+        )
+
+    async def test_missing_storage_file_rejects_save(self):
+        self.store.async_save.side_effect = None
+
+        with self.assertRaises(HomeAssistantError):
+            await self.storage.async_save(
+                PublicationState(upload_pending=True)
+            )
+
+    async def test_stale_storage_file_rejects_save(self):
+        await self.storage.async_save(PublicationState())
+        self.store.async_save.side_effect = None
+
+        with self.assertRaises(HomeAssistantError):
+            await self.storage.async_save(
+                PublicationState(upload_pending=True)
+            )
+
+    async def test_corrupt_storage_file_rejects_save(self):
+        Path(self.store.path).write_text("{", encoding="utf-8")
+        self.store.async_save.side_effect = None
+
+        with self.assertRaises(HomeAssistantError):
+            await self.storage.async_save(PublicationState())
+
+    async def test_invalid_storage_header_rejects_save(self):
+        for field, value in (
+            ("key", "wrong-key"),
+            ("version", 99),
+            ("minor_version", 99),
+        ):
+            with self.subTest(field=field):
+                self.store.async_save.side_effect = self._write_storage
+                await self.storage.async_save(PublicationState())
+
+                path = Path(self.store.path)
+                stored = json.loads(path.read_text(encoding="utf-8"))
+                stored[field] = value
+                path.write_text(json.dumps(stored), encoding="utf-8")
+
+                self.store.async_save.side_effect = None
+
+                with self.assertRaises(HomeAssistantError):
+                    await self.storage.async_save(PublicationState())
 
     async def test_empty_storage(self):
         self.store.async_load.return_value = None
