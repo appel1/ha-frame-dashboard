@@ -10,6 +10,10 @@ Rather than displaying a conventional dashboard, it renders information directly
 > Compatibility with different Samsung The Frame models and firmware
 > versions is still being evaluated.
 
+![Frame Dashboard showing weather, calendar events and household reminders over a landscape photograph](docs/images/dashboard-example.jpg)
+
+*Rendered using the included [example configuration](examples/dashboard.yaml) and an AI-generated background.*
+
 ## Features
 
 - Native Home Assistant integration — no separate server or container required.
