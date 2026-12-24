@@ -132,8 +132,8 @@ def parse_dashboard(data: dict) -> Dashboard:
     if background.fit not in ("adaptive", "cover"):
         raise ValueError("Invalid background fit")
 
-    if background.max_upscale <= 0:
-        raise ValueError("max_upscale must be positive")
+    if not 0 < background.max_upscale < float("inf"):
+        raise ValueError("max_upscale must be positive and finite")
 
     if not 0 <= background.max_crop <= 1:
         raise ValueError("max_crop must be between 0 and 1")
@@ -141,8 +141,8 @@ def parse_dashboard(data: dict) -> Dashboard:
     if not 0 <= overlay.opacity <= 1:
         raise ValueError("opacity must be between 0 and 1")
 
-    if overlay.font_scale <= 0:
-        raise ValueError("font_scale must be positive")
+    if not 0 < overlay.font_scale < float("inf"):
+        raise ValueError("font_scale must be positive and finite")
 
     if overlay.theme not in ("adaptive", "dark", "light"):
         raise ValueError("Invalid overlay theme")

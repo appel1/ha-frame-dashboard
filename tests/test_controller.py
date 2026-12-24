@@ -7,7 +7,7 @@ import unittest
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 ROOT = (
     Path(__file__).resolve().parents[1]
@@ -30,6 +30,7 @@ from homeassistant.exceptions import HomeAssistantError
 class ControllerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.hass = Mock()
+        self.hass.is_stopping = False
         self.entry = Mock()
         self.entry.entry_id = "test-entry"
         self.entry.options = {}
@@ -64,6 +65,76 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             self.controller.settings,
             **changes,
         )
+
+    async def test_rendering_is_serialized(self):
+        started = asyncio.Event()
+        release = asyncio.Event()
+        calls = []
+
+        async def render(*args):
+            calls.append(args[1])
+
+            if len(calls) == 1:
+                started.set()
+                await release.wait()
+
+            return b"dashboard"
+
+        del self.controller.async_render
+
+        with patch(
+            "frame_dashboard.controller.async_render_jpeg",
+            side_effect=render,
+        ):
+            first = asyncio.create_task(
+                self.controller.async_render("first.jpg")
+            )
+
+            try:
+                await asyncio.wait_for(started.wait(), timeout=1)
+
+                second = asyncio.create_task(
+                    self.controller.async_render("second.jpg")
+                )
+
+                try:
+                    await asyncio.sleep(0)
+                    self.assertEqual(calls, ["first.jpg"])
+                finally:
+                    release.set()
+                    await asyncio.gather(first, second)
+            finally:
+                release.set()
+                await first
+
+        self.assertEqual(calls, ["first.jpg", "second.jpg"])
+
+    async def test_shutdown_skips_scheduled_publication(self):
+        self.configure(enabled=True)
+        self.hass.is_stopping = True
+
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_check_ready.assert_not_awaited()
+        self.controller.async_render.assert_not_awaited()
+        self.publisher.async_publish.assert_not_awaited()
+
+    async def test_shutdown_skips_pending_restore(self):
+        self.configure(enabled=False, restore_pending=True)
+        self.hass.is_stopping = True
+
+        await self.controller.async_scheduled_update()
+
+        self.publisher.async_restore.assert_not_awaited()
+
+    async def test_publish_rejected_during_shutdown(self):
+        self.hass.is_stopping = True
+
+        with self.assertRaises(HomeAssistantError):
+            await self.controller.async_publish()
+
+        self.controller.async_render.assert_not_awaited()
+        self.publisher.async_publish.assert_not_awaited()
 
     async def test_offline_tv_skips_rendering(self):
         self.configure(enabled=True)

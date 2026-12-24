@@ -61,6 +61,7 @@ class DashboardController:
         self._storage = storage
         self._lock = asyncio.Lock()
         self._action_lock = asyncio.Lock()
+        self._render_lock = asyncio.Lock()
         self._stopping = False
 
         self.signal = f"{DOMAIN}_{entry.entry_id}_updated"
@@ -88,7 +89,7 @@ class DashboardController:
 
     def _ensure_running(self) -> None:
         """Reject actions while the integration is unloading."""
-        if self._stopping:
+        if self._stopping or self.hass.is_stopping:
             raise HomeAssistantError(
                 "Frame Dashboard is unloading"
             )
@@ -159,12 +160,13 @@ class DashboardController:
         filename: str | None = None,
     ) -> bytes:
         """Render using the configured background library."""
-        return await async_render_jpeg(
-            self.hass,
-            filename,
-            self.background_directory,
-            self.include_subdirectories,
-        )
+        async with self._render_lock:
+            return await async_render_jpeg(
+                self.hass,
+                filename,
+                self.background_directory,
+                self.include_subdirectories,
+            )
 
     @callback
     def async_set_runtime(self, **changes) -> None:
@@ -410,11 +412,15 @@ class DashboardController:
 
     async def async_scheduled_update(self) -> None:
         """Perform due automatic work."""
-        if self._stopping or self._action_lock.locked():
+        if (
+            self._stopping
+            or self.hass.is_stopping
+            or self._action_lock.locked()
+        ):
             return
 
         async with self._action_lock:
-            if self._stopping:
+            if self._stopping or self.hass.is_stopping:
                 return
 
             now = datetime.now(UTC)

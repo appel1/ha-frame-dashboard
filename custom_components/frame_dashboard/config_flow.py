@@ -8,6 +8,7 @@ from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.const import CONF_HOST
 
 from .const import DOMAIN
+from .host import normalize_host
 from .options import FrameDashboardOptionsFlow
 
 
@@ -29,18 +30,24 @@ class FrameDashboardConfigFlow(
     ) -> ConfigFlowResult:
         """Handle the initial step."""
 
-        if user_input is not None:
-            self._async_abort_entries_match(
-                {CONF_HOST: user_input[CONF_HOST]}
-            )
+        errors = {}
 
-            return self.async_create_entry(
-                title=f"Frame Dashboard ({user_input[CONF_HOST]})",
-                data=user_input,
-            )
+        if user_input is not None:
+            try:
+                host = normalize_host(user_input[CONF_HOST])
+            except ValueError:
+                errors[CONF_HOST] = "invalid_host"
+            else:
+                self._async_abort_entries_match({CONF_HOST: host})
+
+                return self.async_create_entry(
+                    title=f"Frame Dashboard ({host})",
+                    data={CONF_HOST: host},
+                )
 
         return self.async_show_form(
             step_id="user",
+            errors=errors,
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_HOST): str,

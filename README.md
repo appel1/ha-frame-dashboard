@@ -487,6 +487,27 @@ ruff check .
 
 Contributions, compatibility reports and bug reports are welcome.
 
+## Security and privacy
+
+- Use Frame Dashboard on a trusted local network. The integration
+  communicates directly with the configured TV using the Samsung
+  Art Mode API. Do not expose the TV's API ports to the internet.
+- Treat the TV and its network responses as trusted. Artwork
+  ownership checks are safeguards against accidental modification,
+  not a cryptographic security boundary.
+- Dashboard configuration and Home Assistant templates are trusted
+  administrator-controlled configuration.
+- Generated previews and artwork uploaded to the TV may contain
+  personal information, including calendar events, household status,
+  and other configured sensor values. Consider who can access your
+  media directory and view artwork on the TV.
+- Acknowledging an uncertain upload requires administrator access
+  when invoked by a Home Assistant user. Internal service calls
+  without a user context are also permitted.
+- Review logs before sharing them publicly. The Samsung communication
+  library may log authentication tokens, network addresses, and API
+  responses, particularly when verbose logging is enabled.
+
 ## License
 
 Frame Dashboard is licensed under the MIT License. See [LICENSE](LICENSE) for details.

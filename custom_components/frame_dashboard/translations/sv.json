@@ -3,14 +3,17 @@
     "step": {
       "user": {
         "title": "Anslut till Samsung The Frame",
-        "description": "Ange TV:ns IP-adress.",
+        "description": "Ange TV:ns IP-adress eller värdnamn.",
         "data": {
-          "host": "IP-adress"
+          "host": "IP-adress eller värdnamn"
         }
       }
     },
     "abort": {
       "already_configured": "Den här TV:n är redan konfigurerad."
+    },
+    "error": {
+      "invalid_host": "Ange en giltig IP-adress eller ett värdnamn utan URL eller port."
     }
   },
   "entity": {

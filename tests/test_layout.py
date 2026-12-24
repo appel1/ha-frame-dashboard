@@ -13,7 +13,7 @@ package.__path__ = [
 ]
 sys.modules.setdefault("frame_dashboard", package)
 
-from frame_dashboard.config import parse_component
+from frame_dashboard.config import parse_component, parse_dashboard
 from frame_dashboard.layout import (
     Icon,
     Separator,
@@ -35,6 +35,35 @@ from frame_dashboard.models import (
 
 
 class LayoutTests(unittest.TestCase):
+
+    def test_invalid_numeric_options(self):
+        for section, field in (
+            ("background", "max_upscale"),
+            ("overlay", "font_scale"),
+        ):
+            for value in (
+                float("nan"),
+                float("inf"),
+                float("-inf"),
+                0,
+                -1,
+            ):
+                with (
+                    self.subTest(field=field, value=value),
+                    self.assertRaisesRegex(ValueError, field),
+                ):
+                    parse_dashboard({
+                        section: {field: value},
+                    })
+
+    def test_valid_numeric_options(self):
+        dashboard = parse_dashboard({
+            "background": {"max_upscale": 2.0},
+            "overlay": {"font_scale": 0.8},
+        })
+
+        self.assertEqual(dashboard.background.max_upscale, 2.0)
+        self.assertEqual(dashboard.overlay.font_scale, 0.8)
 
     def test_metric(self):
         layout = measure(

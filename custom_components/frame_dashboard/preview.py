@@ -9,6 +9,7 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 
+from .backgrounds import MEDIA_ROOT, validate_directory
 from .const import DOMAIN
 from .controller import DashboardController
 
@@ -19,14 +20,21 @@ PREVIEW_DIR = Path("/media/frame_dashboard_previews")
 
 def save_preview(image: bytes) -> Path:
     """Atomically save a dashboard preview."""
-    PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    if PREVIEW_DIR.is_symlink():
+        raise ValueError("Preview directory must not be a symbolic link")
 
-    output = PREVIEW_DIR / "preview.jpg"
+    if not PREVIEW_DIR.resolve().is_relative_to(MEDIA_ROOT.resolve()):
+        raise ValueError("Preview directory must be under /media")
+
+    PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    directory = validate_directory(PREVIEW_DIR)
+
+    output = directory / "preview.jpg"
     temporary = None
 
     try:
         with tempfile.NamedTemporaryFile(
-            dir=PREVIEW_DIR,
+            dir=directory,
             suffix=".jpg",
             delete=False,
         ) as file:

@@ -3,14 +3,17 @@
     "step": {
       "user": {
         "title": "Connect to Samsung The Frame",
-        "description": "Enter the IP address of your TV.",
+        "description": "Enter the IP address or hostname of your TV.",
         "data": {
-          "host": "IP address"
+          "host": "IP address or hostname"
         }
       }
     },
     "abort": {
       "already_configured": "This TV is already configured."
+    },
+    "error": {
+      "invalid_host": "Enter a valid IP address or hostname without a URL or port."
     }
   },
   "entity": {

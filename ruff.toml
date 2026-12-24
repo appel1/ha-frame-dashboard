@@ -15,6 +15,9 @@ select = [
 ]
 
 [lint.per-file-ignores]
+"tests/test_publication_actions.py" = ["E402"]
+"tests/test_host.py" = ["E402"]
+"tests/test_preview.py" = ["E402"]
 "tests/test_renderer.py" = ["E402"]
 "tests/test_examples.py" = ["E402"]
 "tests/test_storage.py" = ["E402"]
