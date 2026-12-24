@@ -127,11 +127,16 @@ async def async_resolve_agenda(
         if days > 1:
             label = f"{begins:%d/%m} · {label}"
 
+        if all_day and days == 1 and "all_day_label" not in item:
+            leading = {"type": "icon", "icon": "calendar"}
+        else:
+            leading = {"type": "text", "text": label}
+
         children.append({
             "type": "row",
             "weights": [25, 75],
             "items": [
-                {"type": "text", "text": label},
+                leading,
                 {"type": "text", "text": summary},
             ],
         })

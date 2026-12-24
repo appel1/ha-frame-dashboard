@@ -57,6 +57,14 @@ class IconText:
 
 
 @dataclass(frozen=True)
+class IconOnly:
+    """Standalone icon."""
+
+    icon: str
+    align: Literal["left", "center", "right"] = "left"
+
+
+@dataclass(frozen=True)
 class Divider:
     """Visual separator."""
 
@@ -106,7 +114,7 @@ class Row:
 
 
 Component = (
-    Heading | Text | IconText | Divider | Spacer
+    Heading | Text | IconOnly | IconText | Divider | Spacer
     | Section | Metric | Notice | Row
 )
 

@@ -6,6 +6,7 @@ from .models import (
     Dashboard,
     Divider,
     Heading,
+    IconOnly,
     IconText,
     Metric,
     Notice,
@@ -38,6 +39,9 @@ def parse_component(data: dict) -> Component:
 
         case "text":
             return Text(text=data["text"], align=align)
+
+        case "icon":
+            return IconOnly(icon=data["icon"], align=align)
 
         case "icon_text":
             return IconText(

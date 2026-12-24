@@ -11,6 +11,7 @@ from .models import (
     Component,
     Divider,
     Heading,
+    IconOnly,
     IconText,
     Metric,
     Notice,
@@ -95,6 +96,9 @@ def has_content(item: Component) -> bool:
         case Heading(text=text, subtitle=subtitle):
             return bool(text.strip() or subtitle.strip())
 
+        case IconOnly(icon=name):
+            return bool(name.strip())
+
         case Text(text=text) | IconText(text=text):
             return bool(text.strip())
 
@@ -131,6 +135,12 @@ def element_width(element, width: int) -> int:
 
         case Separator():
             return element.width if element.width is not None else width
+
+
+def centered_icon_y(text: TextRow, size: int) -> int:
+    """Center an icon against the visible bounds of a text row."""
+    _, top, _, bottom = text.font.getbbox(text.text, anchor="lt")
+    return text.y + round((top + bottom - size) / 2)
 
 
 def align_elements(elements, width: int, alignment: str):
@@ -257,6 +267,12 @@ def measure(
             )
             y += step
 
+    def add_aligned_icon(name, x, size, text_index):
+        """Insert an icon aligned with the first following text row."""
+        text = elements[text_index]
+        icon = Icon(name, x, centered_icon_y(text, size), size)
+        elements.insert(text_index, icon)
+
     def visit(item):
         start = len(elements)
         visit_content(item)
@@ -284,6 +300,18 @@ def measure(
                 add_text(text, 54)
                 gap(12)
 
+            case IconOnly(icon=name):
+                icon_size = scaled(46)
+                typeface = font(scaled(54))
+                reference = TextRow("00:00", y, typeface, "primary")
+                elements.append(
+                    Icon(name, 0, centered_icon_y(reference, icon_size),
+                         icon_size)
+                )
+                ascent, descent = typeface.getmetrics()
+                y += ascent + descent + scaled(8)
+                gap(12)
+
             case IconText(icon=name, text=text):
                 if not text.strip():
                     return
@@ -291,11 +319,9 @@ def measure(
                 icon_size = scaled(52)
                 indent = icon_size + scaled(28)
 
-                elements.append(
-                    Icon(name, 0, y + scaled(4), icon_size)
-                )
-
+                text_index = len(elements)
                 add_text(text, 54, indent=indent)
+                add_aligned_icon(name, 0, icon_size, text_index)
                 gap(12)
 
             case Metric(value=value, label=label, icon=name):
@@ -309,11 +335,12 @@ def measure(
                     icon_size = scaled(64)
                     indent = icon_size + scaled(20)
 
-                    elements.append(
-                        Icon(name, 0, y + scaled(8), icon_size)
-                    )
-
+                text_index = len(elements)
                 add_text(value, 76, bold=True, indent=indent)
+
+                if name:
+                    add_aligned_icon(name, 0, icon_size, text_index)
+
                 if label.strip() and item.label_icon:
                     label_size = scaled(32)
                     label_indent = max(
@@ -321,20 +348,18 @@ def measure(
                         label_size + scaled(12),
                     )
 
-                    elements.append(
-                        Icon(
-                            item.label_icon,
-                            label_indent - label_size - scaled(12),
-                            y + scaled(2),
-                            label_size,
-                        )
-                    )
-
+                    text_index = len(elements)
                     add_text(
                         label,
                         36,
                         "secondary",
                         indent=label_indent,
+                    )
+                    add_aligned_icon(
+                        item.label_icon,
+                        label_indent - label_size - scaled(12),
+                        label_size,
+                        text_index,
                     )
                 else:
                     add_text(label, 36, "secondary", indent=indent)
@@ -355,10 +380,7 @@ def measure(
                     icon_size = scaled(46)
                     indent = icon_size + scaled(24)
 
-                    elements.append(
-                        Icon(name, 0, y + scaled(4), icon_size)
-                    )
-
+                text_index = len(elements)
                 add_text(text, 54, indent=indent)
                 add_text(
                     subtitle,
@@ -366,6 +388,9 @@ def measure(
                     "secondary",
                     indent=indent,
                 )
+
+                if name:
+                    add_aligned_icon(name, 0, icon_size, text_index)
 
                 if name:
                     y = max(y, start + icon_size + scaled(4))

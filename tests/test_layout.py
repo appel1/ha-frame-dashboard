@@ -24,6 +24,8 @@ from frame_dashboard.layout import (
 from frame_dashboard.models import (
     Divider,
     Heading,
+    IconOnly,
+    IconText,
     Metric,
     Notice,
     Row,
@@ -96,6 +98,67 @@ class LayoutTests(unittest.TestCase):
         })
 
         self.assertEqual(item.label_icon, "house")
+
+    def test_icon_configuration(self):
+        item = parse_component({
+            "type": "icon",
+            "icon": "calendar",
+        })
+
+        self.assertEqual(item, IconOnly("calendar"))
+
+    def test_all_day_calendar_alignment(self):
+        for width in (800, 1200, 1500):
+            with self.subTest(width=width):
+                layout = measure((
+                    Row(
+                        items=(IconOnly("calendar"), Text("Christmas")),
+                        weights=(25, 75),
+                    ),
+                    Row(
+                        items=(Text("09:30"), Text("Family lunch")),
+                        weights=(25, 75),
+                    ),
+                ), width)
+
+                icon, all_day, time, event = layout.elements
+
+                self.assertIsInstance(icon, Icon)
+                self.assertEqual(all_day.x, event.x)
+                self.assertEqual(time.y, event.y)
+                self.assertLess(icon.x, all_day.x)
+                self.assertLess(all_day.y, event.y)
+
+    def test_icons_are_vertically_centered(self):
+        components = (
+            IconText("calendar", "Calendar"),
+            Metric("4°", "23,4°", "cloud", label_icon="house"),
+            Notice("Rain expected", "Tomorrow", "cloud-rain"),
+            Notice("", "Tomorrow", "cloud-rain"),
+        )
+
+        for scale in (0.65, 1.0, 1.5):
+            for component in components:
+                with self.subTest(scale=scale, component=component):
+                    layout = measure((component,), 1200, scale)
+
+                    for index, icon in enumerate(layout.elements):
+                        if not isinstance(icon, Icon):
+                            continue
+
+                        text = layout.elements[index + 1]
+                        self.assertIsInstance(text, TextRow)
+
+                        _, top, _, bottom = text.font.getbbox(
+                            text.text, anchor="lt"
+                        )
+
+                        icon_center = icon.y + icon.size / 2
+                        text_center = text.y + (top + bottom) / 2
+
+                        self.assertAlmostEqual(
+                            icon_center, text_center, delta=0.5
+                        )
 
     def test_weighted_row(self):
         row = Row(
