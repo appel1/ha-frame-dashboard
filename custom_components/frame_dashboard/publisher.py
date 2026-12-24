@@ -6,6 +6,11 @@ from hashlib import sha256
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from samsungtvws import exceptions
+from websocket import (
+    WebSocketConnectionClosedException,
+    WebSocketTimeoutException,
+)
 
 from .art_client import ArtClient, Artwork
 from .storage import PublicationStorage
@@ -85,11 +90,25 @@ class Publisher:
         self._lock = asyncio.Lock()
 
     async def _run(self, function, *args):
-        return await self._hass.async_add_executor_job(
-            function,
-            self._host,
-            *args,
-        )
+        try:
+            return await self._hass.async_add_executor_job(
+                function,
+                self._host,
+                *args,
+            )
+        except exceptions.UnauthorizedError as err:
+            raise HomeAssistantError(
+                "TV rejected Art Mode authorization"
+            ) from err
+        except (
+            OSError,
+            exceptions.ConnectionFailure,
+            WebSocketConnectionClosedException,
+            WebSocketTimeoutException,
+        ) as err:
+            raise TVUnavailableError(
+                "Art Mode connection unavailable"
+            ) from err
 
     async def async_check_ready(
         self,
@@ -98,12 +117,7 @@ class Publisher:
     ) -> None:
         """Check whether publication is possible without changing the TV."""
         async with self._lock:
-            try:
-                current = await self._run(_current)
-            except OSError as err:
-                raise TVUnavailableError(
-                    "Could not connect to the TV"
-                ) from err
+            current = await self._run(_current)
 
             if only_if_owned:
                 state = await self._storage.async_load()

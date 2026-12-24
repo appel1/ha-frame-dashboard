@@ -1,8 +1,11 @@
 """Samsung Art Mode communication."""
 
+import logging
 from dataclasses import dataclass
 
-from samsungtvws import SamsungTVWS
+from samsungtvws import SamsungTVWS, exceptions
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class ArtModeError(RuntimeError):
@@ -31,13 +34,23 @@ class ArtClient:
             self._art.open()
             self.require_art_mode()
         except Exception:
-            self._art.close()
+            self._close()
             raise
 
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
-        self._art.close()
+        self._close()
+
+    def _close(self) -> None:
+        """Close the connection without masking operation results."""
+        try:
+            self._art.close()
+        except Exception:
+            _LOGGER.warning(
+                "Could not close Art Mode connection",
+                exc_info=True,
+            )
 
     def require_art_mode(self) -> None:
         """Ensure that Art Mode is currently active."""
@@ -78,13 +91,13 @@ class ArtClient:
     def delete(self, content_id: str) -> None:
         """Delete an image that is not currently displayed."""
         if self.current().content_id == content_id:
-            raise ArtModeError(
+            raise RuntimeError(
                 "Cannot delete the currently displayed artwork"
             )
 
         self.require_art_mode()
 
         if not self._art.delete(content_id):
-            raise ArtModeError(
+            raise exceptions.ResponseError(
                 f"TV did not confirm deletion of {content_id}"
             )
