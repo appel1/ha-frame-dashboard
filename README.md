@@ -56,13 +56,13 @@ from your existing Home Assistant integrations and templates.
 
 ### Adaptive layouts
 
-Landscape photographs can use an information overlay, while portrait
-photographs can be displayed alongside the dashboard without cropping
-away important parts of the artwork.
+Frame Dashboard automatically adapts its layout to the background
+image. When an overlay would require excessive cropping or upscaling,
+the artwork is displayed alongside the information panel instead.
 
-![Frame Dashboard with a portrait photograph and adaptive side panel](docs/images/dashboard-portrait-example.jpg)
+![Frame Dashboard with an adaptive side panel](docs/images/dashboard-sidebar-example.jpg)
 
-*The same example configuration with a portrait-oriented AI-generated background.*
+*The same example configuration with a different AI-generated background.*
 
 ## How it works
 
