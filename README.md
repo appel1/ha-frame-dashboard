@@ -1,14 +1,12 @@
 # Frame Dashboard
 
-Turn your Samsung The Frame into a beautiful, context-aware Home Assistant display without losing what makes The Frame special: the artwork.
+Turn your Samsung The Frame into a context-aware Home Assistant display without losing what makes The Frame special: the artwork.
 
-Frame Dashboard is a custom Home Assistant integration that combines photographs or artwork with useful household information and displays the result on a Samsung The Frame TV in Art Mode.
+Frame Dashboard is a custom Home Assistant integration that renders useful household information directly onto photographs or artwork and displays the result on a Samsung The Frame TV in Art Mode.
 
-Rather than displaying a conventional dashboard, it renders information directly into an image, keeping the artwork as the main focus.
-
-> **Development status:** Frame Dashboard is under active development.
-> Compatibility with different Samsung The Frame models and firmware
-> versions is still being evaluated.
+> **Compatibility:** Frame Dashboard has been tested on a limited number
+> of Samsung The Frame models and firmware versions.
+> Compatibility reports are welcome.
 
 ![Frame Dashboard showing weather, calendar events and household reminders over a landscape painting](docs/images/dashboard-example.jpg)
 
@@ -30,8 +28,8 @@ Rather than displaying a conventional dashboard, it renders information directly
 - Automatic publication while the TV is in Art Mode.
 - Respect for manually selected artwork.
 - Restoration of the original artwork.
-- Verified ownership and safe cleanup of uploaded dashboard images.
-- Persistent upload protection when an upload has an uncertain outcome.
+- Automatic management of uploaded dashboard images, with safeguards
+  against unintended artwork deletion.
 
 ## Design philosophy
 
@@ -85,7 +83,7 @@ normal television viewing into Art Mode.
 Frame Dashboard requires a Samsung The Frame TV with a compatible,
 network-accessible Art Mode API.
 
-### Tested hardware
+### Tested environment
 
 | Device | Details |
 | --- | --- |
@@ -96,6 +94,15 @@ network-accessible Art Mode API.
 
 Other models may work, but have not yet been verified.
 
+When reporting compatibility, please include:
+
+- TV model and model year.
+- TV firmware version.
+- Art Mode API version, if known.
+- Home Assistant version.
+- Whether preview generation, publication, automatic updates and artwork
+  restoration work.
+
 The integration uses the
 [samsungtvws](https://github.com/xchwarze/samsung-tv-ws-api)
 library to communicate with the TV.
@@ -104,20 +111,21 @@ library to communicate with the TV.
 
 ### HACS
 
-Once the repository is publicly available, it can be added to HACS as
-a custom integration repository.
+Frame Dashboard can be installed through HACS as a custom repository.
 
 1. Open HACS in Home Assistant.
 2. Open the custom repositories dialog.
-3. Add the Frame Dashboard repository with category **Integration**.
+3. Add `https://github.com/appel1/ha-frame-dashboard` with category
+   **Integration**.
 4. Download Frame Dashboard.
 5. Restart Home Assistant.
 
-Frame Dashboard is not currently listed in the default HACS repository.
+Frame Dashboard is not currently included in the default HACS repository list.
 
 ### Manual installation
 
-1. Download the repository.
+1. Download and extract the source archive from the
+   [releases page](https://github.com/appel1/ha-frame-dashboard/releases).
 2. Copy the `custom_components/frame_dashboard` directory into your
    Home Assistant `config/custom_components` directory.
 3. Restart Home Assistant.
@@ -296,6 +304,9 @@ action: frame_dashboard.restore
 
 Clear the persistent safety lock after an uncertain artwork upload.
 
+This action requires administrator access when invoked by a Home
+Assistant user.
+
 Inspect the TV artwork library before using this action.
 
 ```yaml
@@ -334,13 +345,16 @@ Automatic updates respect manually selected artwork. If the integration
 detects that unrelated artwork has been selected, automatic publication
 is paused until explicitly resumed.
 
+To resume automatic publication, turn the dashboard activation switch
+off and on again, or explicitly publish the dashboard using the
+Refresh dashboard control while automatic updates are enabled.
+
 When the TV is unavailable or not in Art Mode, automatic publication
 waits and retries later, subject to the upload safety checks.
 
 ### Upload safety
 
-Frame Dashboard limits the number of registered dashboard images with
-ownership metadata to five.
+Frame Dashboard limits the number of tracked dashboard images to five.
 
 If this limit is reached, the integration attempts safe cleanup before
 allowing another upload. Publication is blocked if cleanup cannot free
@@ -368,20 +382,6 @@ ongoing publication operations are allowed to finish.
 
 An unload may therefore need to wait for an ongoing TV operation or
 its connection timeout.
-
-### Upgrading from earlier development versions
-
-Earlier versions may have registered dashboard images without
-ownership metadata. These images are retained in the publication
-state but are not considered verified dashboard artwork.
-
-Before upgrading, manually select your preferred original artwork
-on the TV and disable automatic dashboard publication.
-
-After upgrading and restarting Home Assistant, enable the dashboard
-again while the TV is in Art Mode.
-
-Older dashboard images may need to be removed manually.
 
 ### API limitations
 
@@ -454,7 +454,6 @@ and authentication data from logs and configuration files.
 
 ## Current limitations
 
-- Compatibility has only been verified on a limited number of TV models.
 - Dashboard content is configured using YAML.
 - Only one configured TV is currently supported.
 - The displayed dashboard is a static image, not an interactive interface.
@@ -501,9 +500,8 @@ Contributions, compatibility reports and bug reports are welcome.
   personal information, including calendar events, household status,
   and other configured sensor values. Consider who can access your
   media directory and view artwork on the TV.
-- Acknowledging an uncertain upload requires administrator access
-  when invoked by a Home Assistant user. Internal service calls
-  without a user context are also permitted.
+- Internal service calls without a user context may acknowledge
+  uncertain uploads without an administrator user.
 - Review logs before sharing them publicly. The Samsung communication
   library may log authentication tokens, network addresses, and API
   responses, particularly when verbose logging is enabled.
