@@ -54,6 +54,16 @@ Frame Dashboard does not implement its own weather forecasting, energy
 optimization or appliance monitoring. Instead, it presents information
 from your existing Home Assistant integrations and templates.
 
+### Adaptive layouts
+
+Landscape photographs can use an information overlay, while portrait
+photographs can be displayed alongside the dashboard without cropping
+away important parts of the artwork.
+
+![Frame Dashboard with a portrait photograph and adaptive side panel](docs/images/dashboard-portrait-example.jpg)
+
+*The same example configuration with a portrait-oriented AI-generated background.*
+
 ## How it works
 
 1. Load a background image from the configured local image library.
