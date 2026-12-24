@@ -10,15 +10,15 @@ Rather than displaying a conventional dashboard, it renders information directly
 > Compatibility with different Samsung The Frame models and firmware
 > versions is still being evaluated.
 
-![Frame Dashboard showing weather, calendar events and household reminders over a landscape photograph](docs/images/dashboard-example.jpg)
+![Frame Dashboard showing weather, calendar events and household reminders over a landscape painting](docs/images/dashboard-example.jpg)
 
-*Rendered using the included [example configuration](examples/dashboard.yaml) and an AI-generated background.*
+*Rendered using the included [example configuration](examples/dashboard.yaml) with Gudvangen (1839) by Thomas Fearnley.*
 
 ## Features
 
 - Native Home Assistant integration — no separate server or container required.
 - Local rendering of 3840 × 2160 images.
-- Adaptive layouts for landscape and portrait photographs.
+- Adaptive layouts for landscape and portrait images.
 - Configurable backgrounds, typography, alignment and panel appearance.
 - Fixed, random and sequential background image selection.
 - Independent dashboard refresh and background rotation intervals.
@@ -62,7 +62,7 @@ the artwork is displayed alongside the information panel instead.
 
 ![Frame Dashboard with an adaptive side panel](docs/images/dashboard-sidebar-example.jpg)
 
-*The same example configuration with a different AI-generated background.*
+*The same example configuration with Mountainous Landscape with a Waterfall, Norway (1817) by Johan Christian Dahl.*
 
 ## How it works
 
@@ -489,10 +489,22 @@ Contributions, compatibility reports and bug reports are welcome.
 
 ## License
 
-See [LICENSE](LICENSE) for project licensing information.
+Frame Dashboard is licensed under the MIT License. See [LICENSE](LICENSE) for details.
 
 The bundled DejaVu fonts are distributed under their respective license.
 See the [font license](custom_components/frame_dashboard/fonts/LICENSE.txt).
+
+Third-party Python dependencies are subject to their own licenses.
+
+### Example artwork
+
+The dashboard examples use cropped reproductions of public domain
+paintings made available under CC0:
+
+- [Gudvangen](https://commons.wikimedia.org/wiki/File:Gudvangen_-_MET_DP-19487-001.jpg) (1839), Thomas Fearnley — The Metropolitan Museum of Art.
+- [Mountainous Landscape with a Waterfall, Norway](https://commons.wikimedia.org/wiki/File:JC_Dahl,_Norsk_fjeldlandskab_med_et_vandfald,_1817,_KMS43,_Statens_Museum_for_Kunst.jpg) (1817), Johan Christian Dahl — Statens Museum for Kunst.
+
+The source reproductions are available under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 
 ## Disclaimer
 
