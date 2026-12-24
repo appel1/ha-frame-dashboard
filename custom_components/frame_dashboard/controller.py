@@ -101,12 +101,6 @@ class DashboardController:
     async def async_update_settings(self, **changes) -> None:
         """Validate, persist and apply settings."""
 
-        if changes.get("enabled") is False:
-            _LOGGER.warning(
-                "Dashboard is being disabled",
-                stack_info=True,
-            )
-
         async with self._lock:
             settings = replace(self.settings, **changes)
 
