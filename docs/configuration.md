@@ -334,3 +334,27 @@ example demonstrates templates, conditional content and calendar agendas.
 
 Replace example entity identifiers with entities from your own
 installation.
+
+## Content overflow
+
+Frame Dashboard measures all visible components before rendering.
+
+If the content exceeds the available vertical space, the renderer
+automatically reduces the layout scale in steps of 10%, down to a
+minimum scale of 0.65. If the configured `font_scale` is already
+below 0.65, it is not reduced further.
+
+If the content still does not fit, rendering fails with an error.
+Components are not silently removed or truncated.
+
+During an automatic update, the previously displayed artwork remains
+unchanged if rendering fails.
+
+To reduce the amount of displayed content:
+
+- Limit calendar agendas using `max_items`.
+- Use conditions to hide less relevant information.
+- Keep text and reminders concise.
+- Adjust `font_scale` where appropriate.
+
+This behavior applies to both overlay and sidebar layouts.
