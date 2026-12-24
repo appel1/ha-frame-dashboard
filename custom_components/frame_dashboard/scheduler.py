@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.start import async_at_start
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,16 +50,36 @@ class DashboardScheduler:
         self._hass = hass
         self._controller = controller
         self._unsubscribe = None
+        self._unsubscribe_start = None
         self._task = None
         self._stopping = False
 
     @callback
     def async_start(self):
         """Start periodic scheduling."""
-        if self._unsubscribe is not None:
+        if (
+            self._unsubscribe is not None
+            or self._unsubscribe_start is not None
+        ):
             return
 
         self._stopping = False
+
+        if self._hass.is_running:
+            self._async_start_timer()
+        else:
+            self._unsubscribe_start = async_at_start(
+                self._hass,
+                self._async_start_timer,
+            )
+
+    @callback
+    def _async_start_timer(self, _hass=None):
+        """Begin scheduling once Home Assistant has started."""
+        self._unsubscribe_start = None
+
+        if self._stopping or self._unsubscribe is not None:
+            return
 
         self._unsubscribe = async_track_time_interval(
             self._hass,
@@ -92,6 +113,10 @@ class DashboardScheduler:
     async def async_stop(self):
         """Stop scheduling and allow ongoing work to finish."""
         self._stopping = True
+
+        if self._unsubscribe_start is not None:
+            self._unsubscribe_start()
+            self._unsubscribe_start = None
 
         if self._unsubscribe is not None:
             self._unsubscribe()
