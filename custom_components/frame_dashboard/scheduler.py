@@ -4,9 +4,9 @@ import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 
-from homeassistant.core import callback
+from homeassistant.core import CoreState, callback
 from homeassistant.helpers.event import async_track_time_interval
-from homeassistant.helpers.start import async_at_start
+from homeassistant.helpers.start import async_at_started
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -65,10 +65,10 @@ class DashboardScheduler:
 
         self._stopping = False
 
-        if self._hass.is_running:
+        if self._hass.state is CoreState.running:
             self._async_start_timer()
         else:
-            self._unsubscribe_start = async_at_start(
+            self._unsubscribe_start = async_at_started(
                 self._hass,
                 self._async_start_timer,
             )

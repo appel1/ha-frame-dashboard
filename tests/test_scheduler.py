@@ -8,6 +8,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
+from homeassistant.core import CoreState
+
 ROOT = (
     Path(__file__).resolve().parents[1]
     / "custom_components"
@@ -90,7 +92,7 @@ class RotationTests(unittest.TestCase):
 class SchedulerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.hass = Mock()
-        self.hass.is_running = True
+        self.hass.state = CoreState.running
         self.controller = Mock()
         self.controller.async_scheduled_update = AsyncMock()
 
@@ -115,7 +117,7 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         )
 
         patcher = patch(
-            "frame_dashboard.scheduler.async_at_start",
+            "frame_dashboard.scheduler.async_at_started",
             self.at_start,
         )
         patcher.start()
@@ -131,7 +133,7 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.tick.assert_called_once()
 
     async def test_start_waits_for_home_assistant(self):
-        self.hass.is_running = False
+        self.hass.state = CoreState.not_running
 
         self.scheduler.async_start()
 
@@ -140,14 +142,31 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.tick.assert_not_called()
 
         callback = self.at_start.call_args.args[1]
+        self.hass.state = CoreState.running
+        callback(self.hass)
+
+        self.track.assert_called_once()
+        self.tick.assert_called_once()
+
+    async def test_start_during_startup_waits_until_started(self):
+        self.hass.state = CoreState.starting
         self.hass.is_running = True
+
+        self.scheduler.async_start()
+
+        self.at_start.assert_called_once()
+        self.track.assert_not_called()
+        self.tick.assert_not_called()
+
+        callback = self.at_start.call_args.args[1]
+        self.hass.state = CoreState.running
         callback(self.hass)
 
         self.track.assert_called_once()
         self.tick.assert_called_once()
 
     async def test_waiting_start_is_idempotent(self):
-        self.hass.is_running = False
+        self.hass.state = CoreState.not_running
 
         self.scheduler.async_start()
         self.scheduler.async_start()
@@ -156,7 +175,7 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.track.assert_not_called()
 
     async def test_stop_cancels_waiting_start(self):
-        self.hass.is_running = False
+        self.hass.state = CoreState.not_running
 
         self.scheduler.async_start()
         await self.scheduler.async_stop()
@@ -166,7 +185,7 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.tick.assert_not_called()
 
     async def test_late_start_callback_after_stop_is_ignored(self):
-        self.hass.is_running = False
+        self.hass.state = CoreState.not_running
 
         self.scheduler.async_start()
         callback = self.at_start.call_args.args[1]
@@ -178,24 +197,24 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         self.tick.assert_not_called()
 
     async def test_restart_after_cancelled_start(self):
-        self.hass.is_running = False
+        self.hass.state = CoreState.not_running
 
         self.scheduler.async_start()
         await self.scheduler.async_stop()
 
-        self.hass.is_running = True
+        self.hass.state = CoreState.running
         self.scheduler.async_start()
 
         self.track.assert_called_once()
         self.tick.assert_called_once()
 
     async def test_stop_after_deferred_start(self):
-        self.hass.is_running = False
+        self.hass.state = CoreState.not_running
 
         self.scheduler.async_start()
 
         callback = self.at_start.call_args.args[1]
-        self.hass.is_running = True
+        self.hass.state = CoreState.running
         callback(self.hass)
 
         await self.scheduler.async_stop()
