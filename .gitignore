@@ -15,3 +15,5 @@ __pycache__/
 
 # Local configuration
 /local/
+/deploy-integration.sh
+/deploy-dashboard.sh
