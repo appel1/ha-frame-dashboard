@@ -1,6 +1,10 @@
 {
   "domain": "frame_dashboard",
   "name": "Frame Dashboard",
+  "categories": [
+    "media_entertainment.tv_streaming",
+    "productivity_information"
+  ],
   "codeowners": [
     "@appel1"
   ],
