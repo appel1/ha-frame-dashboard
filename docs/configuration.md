@@ -381,6 +381,7 @@ Frame Dashboard includes scalable monochrome icons.
 | Weather | `sun`, `moon`, `cloud`, `cloud-sun`, `cloud-rain`, `cloud-fog`, `cloud-lightning`, `snowflake`, `wind` |
 | Home | `house`, `door-open`, `thermometer` |
 | Household | `washing-machine`, `trash`, `trash-2`, `check-circle` |
+| Media | `music` |
 | Energy | `zap`, `battery-charging` |
 | Time | `clock`, `calendar` |
 

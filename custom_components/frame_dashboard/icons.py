@@ -254,6 +254,12 @@ def draw_icon(
             line((10, 10), (10, 17))
             line((14, 10), (14, 17))
 
+        case "music":
+            line((9, 18), (9, 5), (21, 2), (21, 15))
+            line((9, 9), (21, 6))
+            circle(6, 18, 3)
+            circle(18, 15, 3)
+
         case "washing-machine":
             rectangle(3, 2, 21, 22)
             line((3, 7), (21, 7))
