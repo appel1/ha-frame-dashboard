@@ -39,6 +39,9 @@
       }
     },
     "button": {
+      "acknowledge_pending_upload": {
+        "name": "Bekräfta osäker uppladdning"
+      },
       "refresh_images": {
         "name": "Läs in bildbibliotek"
       },

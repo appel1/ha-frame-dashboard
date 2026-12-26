@@ -23,3 +23,4 @@ class RuntimeStatus:
     next_update: datetime | None = None
     next_rotation: datetime | None = None
     last_error: str | None = None
+    upload_pending: bool | None = None

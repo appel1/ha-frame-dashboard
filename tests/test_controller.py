@@ -9,11 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
-ROOT = (
-    Path(__file__).resolve().parents[1]
-    / "custom_components"
-    / "frame_dashboard"
-)
+ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "frame_dashboard"
 
 package = types.ModuleType("frame_dashboard")
 package.__path__ = [str(ROOT)]
@@ -36,6 +32,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.entry.options = {}
 
         self.publisher = AsyncMock()
+        self.publisher.async_has_pending_upload.return_value = False
         self.storage = AsyncMock()
 
         self.controller = DashboardController(
@@ -46,9 +43,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.controller.async_notify = Mock()
-        self.controller.async_render = AsyncMock(
-            return_value=b"dashboard"
-        )
+        self.controller.async_render = AsyncMock(return_value=b"dashboard")
 
         self.controller.images = (
             "first.jpg",
@@ -65,6 +60,49 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             self.controller.settings,
             **changes,
         )
+
+    async def test_pending_upload_detected_at_initialization(self):
+        self.publisher.async_has_pending_upload.return_value = True
+        self.storage.async_load.return_value = DashboardSettings()
+
+        with patch.object(
+            self.controller, "async_refresh_images", new_callable=AsyncMock
+        ):
+            await self.controller.async_initialize()
+
+        self.assertIs(self.controller.runtime.upload_pending, True)
+
+    async def test_pending_upload_detected_after_failed_publication(self):
+        self.publisher.async_publish.side_effect = HomeAssistantError("Upload failed")
+        self.publisher.async_has_pending_upload.return_value = True
+
+        with self.assertRaisesRegex(HomeAssistantError, "Upload failed"):
+            await self.controller.async_publish()
+
+        self.assertIs(self.controller.runtime.upload_pending, True)
+
+    async def test_acknowledgement_clears_pending_upload_status(self):
+        self.controller.async_set_runtime(upload_pending=True)
+
+        await self.controller.async_acknowledge_pending_upload()
+
+        self.publisher.async_acknowledge_pending_upload.assert_awaited_once()
+        self.assertIs(self.controller.runtime.upload_pending, False)
+
+    async def test_pending_status_read_failure_preserves_publication_error(self):
+        self.publisher.async_publish.side_effect = HomeAssistantError("Upload failed")
+        self.publisher.async_has_pending_upload.side_effect = OSError(
+            "Storage unavailable"
+        )
+
+        with (
+            self.assertLogs("frame_dashboard.controller", level="ERROR"),
+            self.assertRaisesRegex(HomeAssistantError, "Upload failed"),
+        ):
+            await self.controller.async_publish()
+
+        self.assertIsNone(self.controller.runtime.upload_pending)
+        self.assertEqual(self.controller.runtime.last_error, "Upload failed")
 
     async def test_rendering_is_serialized(self):
         started = asyncio.Event()
@@ -86,16 +124,12 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             "frame_dashboard.controller.async_render_jpeg",
             side_effect=render,
         ):
-            first = asyncio.create_task(
-                self.controller.async_render("first.jpg")
-            )
+            first = asyncio.create_task(self.controller.async_render("first.jpg"))
 
             try:
                 await asyncio.wait_for(started.wait(), timeout=1)
 
-                second = asyncio.create_task(
-                    self.controller.async_render("second.jpg")
-                )
+                second = asyncio.create_task(self.controller.async_render("second.jpg"))
 
                 try:
                     await asyncio.sleep(0)
@@ -139,8 +173,8 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_offline_tv_skips_rendering(self):
         self.configure(enabled=True)
 
-        self.publisher.async_check_ready.side_effect = (
-            TVUnavailableError("TV unavailable")
+        self.publisher.async_check_ready.side_effect = TVUnavailableError(
+            "TV unavailable"
         )
 
         await self.controller.async_scheduled_update()
@@ -156,9 +190,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_inactive_art_mode_skips_rendering(self):
         self.configure(enabled=True)
 
-        self.publisher.async_check_ready.side_effect = (
-            ArtModeError("Not in Art Mode")
-        )
+        self.publisher.async_check_ready.side_effect = ArtModeError("Not in Art Mode")
 
         await self.controller.async_scheduled_update()
 
@@ -173,8 +205,8 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_manual_artwork_skips_rendering(self):
         self.configure(enabled=True)
 
-        self.publisher.async_check_ready.side_effect = (
-            ManualSelectionError("Manual artwork")
+        self.publisher.async_check_ready.side_effect = ManualSelectionError(
+            "Manual artwork"
         )
 
         await self.controller.async_scheduled_update()
@@ -192,8 +224,8 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             selected_image="first.jpg",
         )
 
-        self.publisher.async_check_ready.side_effect = (
-            TVUnavailableError("TV unavailable")
+        self.publisher.async_check_ready.side_effect = TVUnavailableError(
+            "TV unavailable"
         )
 
         await self.controller.async_scheduled_update()
@@ -203,9 +235,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
         self.publisher.async_check_ready.side_effect = None
 
-        self.controller._last_attempt = (
-            datetime.now(UTC) - timedelta(seconds=61)
-        )
+        self.controller._last_attempt = datetime.now(UTC) - timedelta(seconds=61)
 
         await self.controller.async_scheduled_update()
 
@@ -222,17 +252,13 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
         await self.controller.async_scheduled_update()
 
-        self.controller._last_attempt = (
-            datetime.now(UTC) - timedelta(seconds=16)
-        )
+        self.controller._last_attempt = datetime.now(UTC) - timedelta(seconds=16)
 
         await self.controller.async_scheduled_update(
             triggered=True,
         )
 
-        self.assertEqual(
-            self.publisher.async_publish.await_count, 2
-        )
+        self.assertEqual(self.publisher.async_publish.await_count, 2)
 
     async def test_trigger_respects_minimum_interval(self):
         self.configure(enabled=True)
@@ -250,8 +276,8 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_trigger_respects_offline_retry_interval(self):
         self.configure(enabled=True)
 
-        self.publisher.async_check_ready.side_effect = (
-            TVUnavailableError("TV unavailable")
+        self.publisher.async_check_ready.side_effect = TVUnavailableError(
+            "TV unavailable"
         )
 
         await self.controller.async_scheduled_update()
@@ -298,9 +324,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             triggered=True,
         )
 
-        self.controller.async_render.assert_awaited_once_with(
-            "second.jpg"
-        )
+        self.controller.async_render.assert_awaited_once_with("second.jpg")
 
         self.assertEqual(
             self.controller.settings.last_rotation,
@@ -347,9 +371,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         await self.controller.async_set_enabled(True)
 
         self.assertTrue(self.controller.settings.enabled)
-        self.assertFalse(
-            self.controller.settings.activation_pending
-        )
+        self.assertFalse(self.controller.settings.activation_pending)
 
         self.publisher.async_publish.assert_awaited_once_with(
             b"dashboard",
@@ -374,15 +396,13 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_manual_selection_pauses_automation(self):
         self.configure(enabled=True)
 
-        self.publisher.async_publish.side_effect = (
-            ManualSelectionError("Manual artwork")
+        self.publisher.async_publish.side_effect = ManualSelectionError(
+            "Manual artwork"
         )
 
         await self.controller.async_scheduled_update()
 
-        self.assertTrue(
-            self.controller.settings.manual_override
-        )
+        self.assertTrue(self.controller.settings.manual_override)
         self.assertEqual(
             self.controller.runtime.status,
             DashboardStatus.MANUAL_OVERRIDE,
@@ -417,9 +437,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
         await self.controller.async_publish()
 
-        self.assertFalse(
-            self.controller.settings.manual_override
-        )
+        self.assertFalse(self.controller.settings.manual_override)
 
         self.publisher.async_publish.assert_awaited_once_with(
             b"dashboard",
@@ -437,9 +455,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
         await self.controller.async_scheduled_update()
 
-        self.controller.async_render.assert_awaited_once_with(
-            "second.jpg"
-        )
+        self.controller.async_render.assert_awaited_once_with("second.jpg")
 
         self.assertEqual(
             self.controller.settings.last_rotation,
@@ -450,16 +466,12 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.configure(
             enabled=True,
             current_image="first.jpg",
-            last_rotation=(
-                datetime.now(UTC) - timedelta(hours=2)
-            ).isoformat(),
+            last_rotation=(datetime.now(UTC) - timedelta(hours=2)).isoformat(),
         )
 
         await self.controller.async_scheduled_update()
 
-        self.controller.async_render.assert_awaited_once_with(
-            "second.jpg"
-        )
+        self.controller.async_render.assert_awaited_once_with("second.jpg")
 
         self.assertEqual(
             self.controller.settings.current_image,
@@ -475,20 +487,14 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
         await self.controller.async_scheduled_update()
 
-        self.controller.async_render.assert_awaited_once_with(
-            "third.jpg"
-        )
+        self.controller.async_render.assert_awaited_once_with("third.jpg")
 
-        self.assertIsNone(
-            self.controller.runtime.next_rotation
-        )
+        self.assertIsNone(self.controller.runtime.next_rotation)
 
     async def test_art_mode_unavailable(self):
         self.configure(enabled=True)
 
-        self.publisher.async_publish.side_effect = (
-            ArtModeError("Not in Art Mode")
-        )
+        self.publisher.async_publish.side_effect = ArtModeError("Not in Art Mode")
 
         await self.controller.async_scheduled_update()
 
@@ -497,16 +503,12 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             DashboardStatus.WAITING_FOR_ART_MODE,
         )
 
-        self.assertIsNone(
-            self.controller.settings.current_image
-        )
+        self.assertIsNone(self.controller.settings.current_image)
 
     async def test_failed_publication_is_not_retried_immediately(self):
         self.configure(enabled=True)
 
-        self.publisher.async_publish.side_effect = (
-            OSError("TV unavailable")
-        )
+        self.publisher.async_publish.side_effect = OSError("TV unavailable")
 
         await self.controller.async_scheduled_update()
         await self.controller.async_scheduled_update()
@@ -521,9 +523,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.publisher.async_restore.assert_awaited_once()
 
         self.assertFalse(self.controller.settings.enabled)
-        self.assertFalse(
-            self.controller.settings.restore_pending
-        )
+        self.assertFalse(self.controller.settings.restore_pending)
 
     async def test_disable_without_restore(self):
         self.configure(
@@ -539,15 +539,11 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_restore_is_deferred_until_art_mode(self):
         self.configure(enabled=True)
 
-        self.publisher.async_restore.side_effect = (
-            ArtModeError("Not in Art Mode")
-        )
+        self.publisher.async_restore.side_effect = ArtModeError("Not in Art Mode")
 
         await self.controller.async_set_enabled(False)
 
-        self.assertTrue(
-            self.controller.settings.restore_pending
-        )
+        self.assertTrue(self.controller.settings.restore_pending)
 
         self.assertEqual(
             self.controller.runtime.status,
@@ -556,15 +552,11 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
         self.publisher.async_restore.side_effect = None
 
-        self.controller._last_attempt = (
-            datetime.now(UTC) - timedelta(minutes=2)
-        )
+        self.controller._last_attempt = datetime.now(UTC) - timedelta(minutes=2)
 
         await self.controller.async_scheduled_update()
 
-        self.assertFalse(
-            self.controller.settings.restore_pending
-        )
+        self.assertFalse(self.controller.settings.restore_pending)
 
         self.assertEqual(
             self.publisher.async_restore.await_count,
@@ -602,22 +594,16 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.publisher.async_publish.assert_awaited_once()
 
     async def test_failed_activation_does_not_leave_permission(self):
-        self.publisher.async_publish.side_effect = (
-            ArtModeError("Not in Art Mode")
-        )
+        self.publisher.async_publish.side_effect = ArtModeError("Not in Art Mode")
 
         await self.controller.async_set_enabled(True)
 
-        self.assertFalse(
-            self.controller.settings.activation_pending
-        )
+        self.assertFalse(self.controller.settings.activation_pending)
 
         self.publisher.async_publish.reset_mock()
         self.publisher.async_publish.side_effect = None
 
-        self.controller._last_attempt = (
-            datetime.now(UTC) - timedelta(minutes=10)
-        )
+        self.controller._last_attempt = datetime.now(UTC) - timedelta(minutes=10)
 
         await self.controller.async_scheduled_update()
 
@@ -625,7 +611,6 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             b"dashboard",
             only_if_owned=True,
         )
-
 
     async def test_persisted_activation_cannot_override_artwork(self):
         self.configure(
@@ -650,7 +635,6 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
         self.publisher.async_publish.assert_awaited_once()
 
-
     async def test_unload_rejects_manual_actions(self):
         await self.controller.async_stop()
 
@@ -662,9 +646,12 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             lambda: self.controller.async_set_enabled(True),
             lambda: self.controller.async_set_enabled(False),
         ):
-            with self.subTest(action=action), self.assertRaisesRegex(
-                HomeAssistantError,
-                "unloading",
+            with (
+                self.subTest(action=action),
+                self.assertRaisesRegex(
+                    HomeAssistantError,
+                    "unloading",
+                ),
             ):
                 await action()
 
@@ -692,15 +679,11 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
         self.publisher.async_publish.side_effect = publish
 
-        publication = asyncio.create_task(
-            self.controller.async_publish()
-        )
+        publication = asyncio.create_task(self.controller.async_publish())
 
         await asyncio.wait_for(started.wait(), timeout=1)
 
-        stopping = asyncio.create_task(
-            self.controller.async_stop()
-        )
+        stopping = asyncio.create_task(self.controller.async_stop())
 
         try:
             await asyncio.sleep(0)
@@ -717,15 +700,11 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_queued_action_is_rejected_during_unload(self):
         async with self.controller._action_lock:
-            publication = asyncio.create_task(
-                self.controller.async_publish()
-            )
+            publication = asyncio.create_task(self.controller.async_publish())
 
             await asyncio.sleep(0)
 
-            stopping = asyncio.create_task(
-                self.controller.async_stop()
-            )
+            stopping = asyncio.create_task(self.controller.async_stop())
 
             await asyncio.sleep(0)
 
@@ -752,13 +731,10 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.controller.scheduler.async_start.assert_called_once()
         self.publisher.async_publish.assert_awaited_once()
 
-
     async def test_failed_manual_publish_cancels_pending_restore(self):
         self.configure(restore_pending=True)
 
-        self.publisher.async_publish.side_effect = (
-            TVUnavailableError("TV unavailable")
-        )
+        self.publisher.async_publish.side_effect = TVUnavailableError("TV unavailable")
 
         with self.assertRaises(TVUnavailableError):
             await self.controller.async_publish()
@@ -772,9 +748,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
     async def test_failed_next_image_cancels_pending_restore(self):
         self.configure(restore_pending=True)
 
-        self.publisher.async_publish.side_effect = (
-            TVUnavailableError("TV unavailable")
-        )
+        self.publisher.async_publish.side_effect = TVUnavailableError("TV unavailable")
 
         with self.assertRaises(TVUnavailableError):
             await self.controller.async_next_image()
@@ -789,9 +763,7 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
         self.configure(restore_pending=True)
 
         async def check_ready(**kwargs):
-            self.assertFalse(
-                self.controller.settings.restore_pending
-            )
+            self.assertFalse(self.controller.settings.restore_pending)
             self.storage.async_save.assert_awaited_once()
             raise ArtModeError("Not in Art Mode")
 

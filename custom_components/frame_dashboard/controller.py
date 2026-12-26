@@ -118,6 +118,7 @@ class DashboardController:
     async def async_initialize(self) -> None:
         """Load settings and discover background images."""
         self.settings = await self._storage.async_load()
+        await self._async_refresh_pending_upload()
         await self.async_refresh_images()
 
     @callback
@@ -179,6 +180,16 @@ class DashboardController:
         if runtime != self.runtime:
             self.runtime = runtime
             self.async_notify()
+
+    async def _async_refresh_pending_upload(self) -> None:
+        """Refresh the observable upload safety lock."""
+        try:
+            pending = await self.publisher.async_has_pending_upload()
+        except Exception:
+            _LOGGER.exception("Could not read pending upload status")
+            pending = None
+
+        self.async_set_runtime(upload_pending=pending)
 
     async def _async_publish(
         self,
@@ -295,6 +306,9 @@ class DashboardController:
                     f"Dashboard publication failed: {err}"
                 ) from err
 
+        finally:
+            await self._async_refresh_pending_upload()
+
     async def async_publish(
         self,
         filename: str | None = None,
@@ -355,6 +369,7 @@ class DashboardController:
         async with self._action_lock:
             self._ensure_running()
             await self.publisher.async_acknowledge_pending_upload()
+            await self._async_refresh_pending_upload()
 
     async def async_restore(self) -> None:
         """Disable automatic updates and restore original artwork."""

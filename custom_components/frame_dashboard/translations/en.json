@@ -39,6 +39,9 @@
       }
     },
     "button": {
+      "acknowledge_pending_upload": {
+        "name": "Acknowledge uncertain upload"
+      },
       "refresh_images": {
         "name": "Refresh image library"
       },

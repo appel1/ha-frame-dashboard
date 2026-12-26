@@ -209,6 +209,12 @@ class Publisher:
 
         return await self._run(_current, metadata)
 
+    async def async_has_pending_upload(self) -> bool:
+        """Return whether an uncertain artwork upload is pending."""
+        async with self._lock:
+            state = await self._storage.async_load()
+            return state.upload_pending
+
     async def async_check_ready(
         self,
         *,
@@ -258,8 +264,9 @@ class Publisher:
             if state.upload_pending:
                 raise HomeAssistantError(
                     "A previous artwork upload has an uncertain outcome. "
-                    "Inspect the TV artwork library and acknowledge "
-                    "the pending upload before publishing again."
+                    "Inspect the TV artwork library, then press "
+                    "'Acknowledge uncertain upload' under Configuration "
+                    "on the Frame Dashboard device page before publishing again."
                 )
 
             if not owned:

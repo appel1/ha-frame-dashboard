@@ -315,6 +315,11 @@ Assistant user.
 
 Inspect the TV artwork library before using this action.
 
+Alternatively, use the **Acknowledge uncertain upload** button
+under Configuration on the Frame Dashboard device page.
+The button is available only while an uncertain upload is pending
+and requires an administrator user.
+
 ```yaml
 action: frame_dashboard.acknowledge_pending_upload
 ```
@@ -375,7 +380,8 @@ has been verified and its ownership metadata has been saved.
 If an upload has an uncertain outcome, further uploads are blocked,
 including after a Home Assistant restart.
 
-Inspect the TV artwork library and use
+Inspect the TV artwork library and press **Acknowledge uncertain upload**
+under Configuration on the Frame Dashboard device page, or use
 `frame_dashboard.acknowledge_pending_upload` to clear the safety lock.
 
 Unused or unregistered dashboard images may need to be removed manually.
@@ -436,7 +442,8 @@ Do not expose the TV's Art Mode API directly to the internet.
 - Disable automatic dashboard updates while investigating.
 - Inspect the TV artwork library for unused dashboard images.
 - Remove unwanted images manually if necessary.
-- Run `frame_dashboard.acknowledge_pending_upload`.
+- As an administrator, press **Acknowledge uncertain upload** under
+  Configuration, or run `frame_dashboard.acknowledge_pending_upload`.
 - Enable automatic updates or explicitly publish the dashboard again.
 
 ### The preview cannot be generated
