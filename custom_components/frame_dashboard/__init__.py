@@ -2,7 +2,7 @@
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HassJob, HomeAssistant
 from homeassistant.exceptions import ConfigEntryError
 
 from .const import DOMAIN
@@ -57,9 +57,7 @@ async def async_setup_entry(
 
     entry.runtime_data = controller
 
-    entry.async_on_unload(
-        entry.add_update_listener(async_options_updated)
-    )
+    entry.async_on_unload(entry.add_update_listener(async_options_updated))
 
     await hass.config_entries.async_forward_entry_setups(
         entry,
@@ -68,6 +66,8 @@ async def async_setup_entry(
 
     async_register_preview(hass, controller)
     async_register_publication_actions(hass, entry)
+
+    entry.async_on_unload(hass.async_add_shutdown_job(HassJob(controller.async_stop)))
 
     controller.async_start()
 
