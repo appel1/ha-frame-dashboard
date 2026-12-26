@@ -217,6 +217,125 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
             DashboardStatus.ACTIVE,
         )
 
+    async def test_trigger_bypasses_refresh_interval(self):
+        self.configure(enabled=True, refresh_interval=5)
+
+        await self.controller.async_scheduled_update()
+
+        self.controller._last_attempt = (
+            datetime.now(UTC) - timedelta(seconds=16)
+        )
+
+        await self.controller.async_scheduled_update(
+            triggered=True,
+        )
+
+        self.assertEqual(
+            self.publisher.async_publish.await_count, 2
+        )
+
+    async def test_trigger_respects_minimum_interval(self):
+        self.configure(enabled=True)
+
+        await self.controller.async_scheduled_update()
+
+        delay = await self.controller.async_scheduled_update(
+            triggered=True,
+        )
+
+        self.assertGreater(delay, 0)
+        self.assertLessEqual(delay, 15)
+        self.publisher.async_publish.assert_awaited_once()
+
+    async def test_trigger_respects_offline_retry_interval(self):
+        self.configure(enabled=True)
+
+        self.publisher.async_check_ready.side_effect = (
+            TVUnavailableError("TV unavailable")
+        )
+
+        await self.controller.async_scheduled_update()
+
+        delay = await self.controller.async_scheduled_update(
+            triggered=True,
+        )
+
+        self.assertGreater(delay, 15)
+        self.assertLessEqual(delay, 60)
+        self.publisher.async_check_ready.assert_awaited_once()
+
+    async def test_trigger_respects_disabled_dashboard(self):
+        self.configure(enabled=False)
+
+        delay = await self.controller.async_scheduled_update(
+            triggered=True,
+        )
+
+        self.assertIsNone(delay)
+        self.publisher.async_check_ready.assert_not_awaited()
+        self.publisher.async_publish.assert_not_awaited()
+
+    async def test_trigger_respects_manual_override(self):
+        self.configure(enabled=True, manual_override=True)
+
+        delay = await self.controller.async_scheduled_update(
+            triggered=True,
+        )
+
+        self.assertIsNone(delay)
+        self.publisher.async_publish.assert_not_awaited()
+
+    async def test_trigger_preserves_background(self):
+        rotation = datetime.now(UTC).isoformat()
+
+        self.configure(
+            enabled=True,
+            current_image="second.jpg",
+            last_rotation=rotation,
+        )
+
+        await self.controller.async_scheduled_update(
+            triggered=True,
+        )
+
+        self.controller.async_render.assert_awaited_once_with(
+            "second.jpg"
+        )
+
+        self.assertEqual(
+            self.controller.settings.last_rotation,
+            rotation,
+        )
+
+    async def test_trigger_skips_shutdown(self):
+        self.configure(enabled=True)
+        self.hass.is_stopping = True
+
+        delay = await self.controller.async_scheduled_update(
+            triggered=True,
+        )
+
+        self.assertIsNone(delay)
+        self.publisher.async_publish.assert_not_awaited()
+
+    async def test_trigger_waits_for_busy_controller(self):
+        self.configure(enabled=True)
+
+        async with self.controller._action_lock:
+            task = asyncio.create_task(
+                self.controller.async_scheduled_update(
+                    triggered=True,
+                )
+            )
+
+            await asyncio.sleep(0)
+            self.assertFalse(task.done())
+            self.publisher.async_publish.assert_not_awaited()
+
+        await asyncio.wait_for(task, timeout=1)
+
+        self.publisher.async_publish.assert_awaited_once()
+
     async def test_disabled_does_not_publish(self):
         await self.controller.async_scheduled_update()
 

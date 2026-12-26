@@ -16,6 +16,19 @@ overlay:
   opacity: 0.88
   font_scale: 1.0
 
+# Optional event-driven updates.
+# Uncomment and adapt these triggers to your installation.
+# Only monitor states and attributes relevant to dashboard content.
+#
+# update_triggers:
+#   - entity_id: media_player.living_room
+#     attributes:
+#       - media_title
+#       - media_artist
+#       - media_album_name
+#
+#   - entity_id: sensor.dishwasher_status
+
 items:
   - type: row
     weights: [75, 25]

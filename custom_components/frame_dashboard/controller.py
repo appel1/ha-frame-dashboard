@@ -31,6 +31,9 @@ from .settings import DashboardSettings, SettingsStorage
 
 _LOGGER = logging.getLogger(__name__)
 
+TRIGGER_MIN_INTERVAL = timedelta(seconds=15)
+RETRY_INTERVAL = timedelta(minutes=1)
+
 
 def _discover_images(
     directory: Path,
@@ -410,14 +413,17 @@ class DashboardController:
                         last_error=None,
                     )
 
-    async def async_scheduled_update(self) -> None:
-        """Perform due automatic work."""
-        if (
-            self._stopping
-            or self.hass.is_stopping
-            or self._action_lock.locked()
-        ):
-            return
+    async def async_scheduled_update(
+        self,
+        *,
+        triggered: bool = False,
+    ) -> float | None:
+        """Perform automatic work or return a trigger retry delay."""
+        if self._stopping or self.hass.is_stopping:
+            return None
+
+        if self._action_lock.locked() and not triggered:
+            return None
 
         async with self._action_lock:
             if self._stopping or self.hass.is_stopping:
@@ -473,15 +479,25 @@ class DashboardController:
                 and now >= next_rotation
             )
 
-            # Avoid rapid retries when a rotation is overdue.
-            if (
-                self._last_attempt is not None
-                and now < self._last_attempt + timedelta(minutes=1)
-            ):
-                return
+            # Keep the existing retry interval after failed attempts.
+            min_interval = (
+                TRIGGER_MIN_INTERVAL
+                if triggered
+                and self.runtime.status == DashboardStatus.ACTIVE
+                else RETRY_INTERVAL
+            )
+
+            if self._last_attempt is not None:
+                remaining = (
+                    self._last_attempt + min_interval - now
+                ).total_seconds()
+
+                if remaining > 0:
+                    return remaining if triggered else None
 
             if (
-                now >= next_update
+                triggered
+                or now >= next_update
                 or advance
             ):
                 await self._async_publish(

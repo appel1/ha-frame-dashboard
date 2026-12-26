@@ -4,7 +4,8 @@ Dashboard content is configured in:
 
 `/config/frame_dashboard/dashboard.yaml`
 
-The configuration consists of three main sections:
+The configuration consists of three main sections, with optional
+event-driven update triggers:
 
 ```yaml
 background:
@@ -55,6 +56,70 @@ Supported themes:
 - `light`
 
 Position and opacity primarily affect overlaid information panels.
+
+## Update triggers
+
+By default, dashboard information is refreshed at the configured refresh
+interval. Optional update triggers allow relevant Home Assistant entity
+changes to request an earlier update.
+
+Configure `update_triggers` at the top level of the dashboard YAML,
+alongside `background`, `overlay` and `items`.
+
+```yaml
+update_triggers:
+  - entity_id: media_player.living_room
+    state: true
+    attributes:
+      - media_title
+      - media_artist
+      - media_album_name
+
+  - entity_id: sensor.dishwasher_status
+
+  - entity_id: alarm_control_panel.home
+```
+
+| Property | Default | Description |
+| --- | --- | --- |
+| `entity_id` | Required | Home Assistant entity to monitor |
+| `state` | `true` | Request an update when the entity state changes |
+| `attributes` | `[]` | List of entity attributes to monitor |
+
+Set `state: false` to monitor only the specified attributes.
+At least one attribute must then be specified.
+
+Unlisted attribute changes are ignored. Entity creation and removal
+also request an update.
+
+### Update behavior
+
+- Changes occurring within a two-second window are grouped together.
+- Triggered automatic updates are subject to a minimum interval of
+  15 seconds while the dashboard is active.
+- A minimum retry interval of 60 seconds applies between publication
+  attempts when the dashboard is not active.
+- Triggered updates use the existing automatic publication safeguards.
+- The regular refresh interval remains in effect and is measured from
+  the most recent publication attempt.
+- Background rotation continues according to its configured interval.
+- Identical rendered images do not require another upload.
+
+Choose entities and attributes that affect visible dashboard content.
+Avoid frequently changing values such as media playback position or
+instantaneous power measurements unless necessary.
+
+### Configuration changes
+
+Trigger configuration is checked during regular scheduler checks,
+normally every 30 seconds. Home Assistant does not need to be restarted
+when triggers are added, changed or removed.
+
+Invalid trigger configuration is logged and the previous valid
+subscriptions are retained.
+
+Omit `update_triggers` or use an empty list to disable event-driven
+updates.
 
 ## Components
 

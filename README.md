@@ -20,6 +20,7 @@ Frame Dashboard is a custom Home Assistant integration that renders useful house
 - Configurable backgrounds, typography, alignment and panel appearance.
 - Fixed, random and sequential background image selection.
 - Independent dashboard refresh and background rotation intervals.
+- Optional event-driven updates based on entity states and attributes.
 - Home Assistant Jinja templates for dynamic information.
 - Calendar agendas and conditional content.
 - Automatic hiding of empty sections.
@@ -221,6 +222,11 @@ Preview generation does not require the TV to be available.
 
 Dashboard YAML changes are picked up the next time an image is rendered.
 A Home Assistant restart is not required for these changes.
+
+Optional [update triggers](docs/configuration.md#update-triggers)
+allow relevant entity changes to request updates between regular
+refreshes. This is useful for media playback, appliance status and
+other time-sensitive information.
 
 ### 5. Display the dashboard
 
