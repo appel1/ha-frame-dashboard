@@ -114,7 +114,7 @@ async def async_resolve_agenda(
         if summary in messages:
             children.append({
                 "type": "icon_text",
-                "icon": item.get("icon", "calendar"),
+                "icon": item.get("icon", "calendar_today"),
                 "text": messages[summary],
             })
             continue
@@ -128,7 +128,7 @@ async def async_resolve_agenda(
             label = f"{begins:%d/%m} · {label}"
 
         if all_day and days == 1 and "all_day_label" not in item:
-            leading = {"type": "icon", "icon": "calendar"}
+            leading = {"type": "icon", "icon": "calendar_today"}
         else:
             leading = {"type": "text", "text": label}
 

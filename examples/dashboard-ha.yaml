@@ -47,22 +47,22 @@ items:
              and state_attr('weather.home', 'temperature') is not none }}
         icon: >-
           {{ {
-            'sunny': 'sun',
-            'clear-night': 'moon',
-            'partlycloudy': 'cloud-sun',
+            'sunny': 'sunny',
+            'clear-night': 'dark_mode',
+            'partlycloudy': 'partly_cloudy_day',
             'cloudy': 'cloud',
-            'rainy': 'cloud-rain',
-            'pouring': 'cloud-rain',
-            'snowy': 'snowflake',
-            'fog': 'cloud-fog',
-            'windy': 'wind',
-            'lightning': 'cloud-lightning',
-            'lightning-rainy': 'cloud-lightning'
+            'rainy': 'rainy',
+            'pouring': 'rainy_heavy',
+            'snowy': 'snowing',
+            'fog': 'foggy',
+            'windy': 'air',
+            'lightning': 'thunderstorm',
+            'lightning-rainy': 'thunderstorm'
           }.get(states('weather.home'), 'cloud') }}
         value: >-
           {{ state_attr('weather.home', 'temperature')
              | float | round(0) | int }}°
-        label_icon: house
+        label_icon: home
         label: >-
           {% set t = states('sensor.living_room_temperature') %}
           {{ (t | float | round(1) | string) ~ '°'
@@ -102,7 +102,7 @@ items:
       - calendar.waste_collection
     day_offset: 1
     days: 1
-    icon: trash
+    icon: delete
     messages:
       "Bin collection": "Put the bin out tonight"
 
@@ -111,13 +111,13 @@ items:
     title: Reminders
     items:
       - type: icon_text
-        icon: check-circle
+        icon: check_circle
         condition: >-
           {{ is_state('sensor.dishwasher_status', 'finished') }}
         text: "Dishwasher is finished"
 
       - type: icon_text
-        icon: washing-machine
+        icon: local_laundry_service
         condition: >-
           {{ is_state('sensor.washing_machine_status', 'finished') }}
         text: "Laundry is finished"

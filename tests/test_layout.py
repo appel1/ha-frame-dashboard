@@ -79,7 +79,7 @@ class LayoutTests(unittest.TestCase):
                     "4°",
                     "24,0°",
                     "cloud",
-                    label_icon="house",
+                    label_icon="home",
                 ),
             ),
             500,
@@ -88,7 +88,7 @@ class LayoutTests(unittest.TestCase):
         main_icon, value, label_icon, label = layout.elements
 
         self.assertIsInstance(label_icon, Icon)
-        self.assertEqual(label_icon.name, "house")
+        self.assertEqual(label_icon.name, "home")
         self.assertLess(label_icon.size, main_icon.size)
         self.assertGreater(label_icon.y, main_icon.y)
         self.assertLessEqual(
@@ -100,18 +100,18 @@ class LayoutTests(unittest.TestCase):
 
     def test_metric_label_icon_without_main_icon(self):
         layout = measure(
-            (Metric("4°", "24,0°", label_icon="house"),),
+            (Metric("4°", "24,0°", label_icon="home"),),
             500,
         )
 
         _, icon, label = layout.elements
 
-        self.assertEqual(icon.name, "house")
+        self.assertEqual(icon.name, "home")
         self.assertLessEqual(icon.x + icon.size, label.x)
 
     def test_metric_empty_label_hides_label_icon(self):
         layout = measure(
-            (Metric("4°", label_icon="house"),),
+            (Metric("4°", label_icon="home"),),
             500,
         )
 
@@ -123,25 +123,25 @@ class LayoutTests(unittest.TestCase):
             "type": "metric",
             "value": "4°",
             "label": "24,0°",
-            "label_icon": "house",
+            "label_icon": "home",
         })
 
-        self.assertEqual(item.label_icon, "house")
+        self.assertEqual(item.label_icon, "home")
 
     def test_icon_configuration(self):
         item = parse_component({
             "type": "icon",
-            "icon": "calendar",
+            "icon": "calendar_today",
         })
 
-        self.assertEqual(item, IconOnly("calendar"))
+        self.assertEqual(item, IconOnly("calendar_today"))
 
     def test_all_day_calendar_alignment(self):
         for width in (800, 1200, 1500):
             with self.subTest(width=width):
                 layout = measure((
                     Row(
-                        items=(IconOnly("calendar"), Text("Christmas")),
+                        items=(IconOnly("calendar_today"), Text("Christmas")),
                         weights=(25, 75),
                     ),
                     Row(
@@ -160,10 +160,10 @@ class LayoutTests(unittest.TestCase):
 
     def test_icons_are_vertically_centered(self):
         components = (
-            IconText("calendar", "Calendar"),
-            Metric("4°", "23,4°", "cloud", label_icon="house"),
-            Notice("Rain expected", "Tomorrow", "cloud-rain"),
-            Notice("", "Tomorrow", "cloud-rain"),
+            IconText("calendar_today", "Calendar"),
+            Metric("4°", "23,4°", "cloud", label_icon="home"),
+            Notice("Rain expected", "Tomorrow", "rainy"),
+            Notice("", "Tomorrow", "rainy"),
         )
 
         for scale in (0.65, 1.0, 1.5):
@@ -263,7 +263,7 @@ class LayoutTests(unittest.TestCase):
         for data in (
             {"type": "heading", "text": "Datum"},
             {"type": "text", "text": "Text"},
-            {"type": "icon_text", "icon": "sun", "text": "Sol"},
+            {"type": "icon_text", "icon": "sunny", "text": "Sol"},
             {"type": "divider"},
             {"type": "spacer"},
             {"type": "section", "title": "Test"},

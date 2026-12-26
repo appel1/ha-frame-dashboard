@@ -150,7 +150,7 @@ Text accompanied by an icon.
 
 ```yaml
 - type: icon_text
-  icon: washing-machine
+  icon: local_laundry_service
   text: "Laundry is finished"
 ```
 
@@ -160,7 +160,7 @@ A standalone icon without accompanying text.
 
 ```yaml
 - type: icon
-  icon: calendar
+  icon: calendar_today
   align: center
 ```
 
@@ -175,7 +175,7 @@ A prominent value with optional icons and a secondary label.
 - type: metric
   icon: cloud
   value: "4°"
-  label_icon: house
+  label_icon: home
   label: "21.5°"
   align: right
 ```
@@ -196,7 +196,7 @@ A message with optional supporting information.
 
 ```yaml
 - type: notice
-  icon: cloud-sun
+  icon: partly_cloudy_day
   text: "Rain expected to stop"
   subtitle: "Around 10 AM"
 ```
@@ -210,11 +210,11 @@ Group related components under a heading.
   title: Reminders
   items:
     - type: icon_text
-      icon: trash
+      icon: delete
       text: "Put the bins out tonight"
 
     - type: icon_text
-      icon: check-circle
+      icon: check_circle
       text: "Dishwasher is finished"
 ```
 
@@ -290,7 +290,7 @@ Display upcoming events from Home Assistant calendars.
 | `hide_completed` | Hide events that have already ended. Defaults to `true`. |
 | `all_day_label` | Optional label for all-day events. Single-day agendas display a calendar icon by default. Multi-day agendas default to `All day`. |
 | `more_label` | Message for additional events. Defaults to `+{count} more events`. |
-| `icon` | Icon used for events converted into messages. Defaults to `calendar`. |
+| `icon` | Icon used for events converted into messages. Defaults to `calendar_today`. |
 | `messages` | Mapping of event summaries to custom messages |
 
 Events from multiple calendars can be combined.
@@ -305,7 +305,7 @@ Calendar events can also be converted into contextual reminders:
   day_offset: 1
   days: 1
   condition: "{{ now().hour >= 16 }}"
-  icon: trash
+  icon: delete
   messages:
     "Recycling collection": "Put the recycling bin out tonight"
 ```
@@ -344,7 +344,7 @@ Example:
 
 ```yaml
 - type: metric
-  icon: thermometer
+  icon: device_thermostat
   value: "{{ states('sensor.outdoor_temperature') }}°"
 ```
 
@@ -356,7 +356,7 @@ Use `condition` to display information only when it is relevant.
 
 ```yaml
 - type: icon_text
-  icon: check-circle
+  icon: check_circle
   text: "Dishwasher is finished"
   condition: "{{ is_state('sensor.dishwasher_status', 'finished') }}"
 ```
@@ -367,25 +367,33 @@ Use availability checks when referencing sensors that may be unavailable:
 
 ```yaml
 - type: metric
-  icon: thermometer
+  icon: device_thermostat
   condition: "{{ has_value('sensor.outdoor_temperature') }}"
   value: "{{ states('sensor.outdoor_temperature') }}°"
 ```
 
 ## Available icons
 
-Frame Dashboard includes scalable monochrome icons.
+Frame Dashboard uses Google's Material Symbols Outlined icon library,
+with more than 4,300 named icons bundled locally.
+
+Browse the [Material Symbols icon catalog](https://fonts.google.com/icons)
+and use the icon name with underscores, such as `partly_cloudy_day`.
+
+No internet connection is required to render icons.
+
+The following table contains examples of available icons.
 
 | Category | Icons |
 | --- | --- |
-| Weather | `sun`, `moon`, `cloud`, `cloud-sun`, `cloud-rain`, `cloud-fog`, `cloud-lightning`, `snowflake`, `wind` |
-| Home | `house`, `door-open`, `thermometer` |
-| Household | `washing-machine`, `trash`, `trash-2`, `check-circle` |
-| Media | `music` |
-| Energy | `zap`, `battery-charging` |
-| Time | `clock`, `calendar` |
+| Weather | `sunny`, `dark_mode`, `cloud`, `partly_cloudy_day`, `rainy`, `foggy`, `thunderstorm`, `weather_snowy`, `air` |
+| Home | `home`, `door_open`, `device_thermostat` |
+| Household | `local_laundry_service`, `delete`, `delete_forever`, `check_circle` |
+| Media | `music_note` |
+| Energy | `bolt`, `battery_charging_full` |
+| Time | `schedule`, `calendar_today` |
 
-Unknown icon names are rendered using a generic fallback icon.
+Unknown icon names are rendered using the `help_outline` icon.
 
 These are built-in Frame Dashboard icons, not arbitrary Material Design
 Icons or Home Assistant frontend icons.

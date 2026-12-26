@@ -1,0 +1,17 @@
+Material Symbols Outlined
+Copyright 2026 Google LLC.  All Rights Reserved.
+
+Source: https://github.com/google/material-design-icons
+Revision: 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7
+License: Apache License 2.0
+
+Modified: converted from variable to static TrueType font.
+FontTools version: 4.69.1
+
+Font axes:
+  FILL = 0
+  GRAD = 0
+  opsz = 24
+  wght = 400
+
+All original glyphs and Unicode mappings retained.

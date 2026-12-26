@@ -20,12 +20,12 @@ items:
       - type: metric
         icon: cloud
         value: "3°"
-        label_icon: house
+        label_icon: home
         label: "21.5°"
         align: right
 
   - type: notice
-    icon: cloud-sun
+    icon: partly_cloudy_day
     text: "Rain expected to stop"
     subtitle: "Around 10 AM"
 
@@ -38,7 +38,7 @@ items:
         weights: [25, 75]
         items:
           - type: icon
-            icon: calendar
+            icon: calendar_today
 
           - type: text
             text: "School holidays"
@@ -56,14 +56,14 @@ items:
     title: Reminders
     items:
       - type: icon_text
-        icon: trash
+        icon: delete
         text: "Put the recycling bin out tonight"
 
       - type: icon_text
-        icon: check-circle
+        icon: check_circle
         text: "Dishwasher is finished"
 
       - type: notice
-        icon: zap
+        icon: bolt
         text: "Lower electricity prices after 22:00"
         subtitle: "A good time to run the dryer"

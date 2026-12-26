@@ -114,7 +114,7 @@ class AgendaTests(unittest.IsolatedAsyncioTestCase):
             "type": "row",
             "weights": [25, 75],
             "items": [
-                {"type": "icon", "icon": "calendar"},
+                {"type": "icon", "icon": "calendar_today"},
                 {"type": "text", "text": "Holiday"},
             ],
         }])
@@ -290,13 +290,13 @@ class AgendaTests(unittest.IsolatedAsyncioTestCase):
     async def test_custom_message(self):
         result = await self.resolve(
             [event("Bin collection", "2026-06-15", "2026-06-16")],
-            icon="trash",
+            icon="delete",
             messages={"Bin collection": "Put the bin outside"},
         )
 
         self.assertEqual(result["items"], [{
             "type": "icon_text",
-            "icon": "trash",
+            "icon": "delete",
             "text": "Put the bin outside",
         }])
 

@@ -519,6 +519,18 @@ Frame Dashboard is licensed under the MIT License. See [LICENSE](LICENSE) for de
 The bundled DejaVu fonts are distributed under their respective license.
 See the [font license](custom_components/frame_dashboard/fonts/LICENSE.txt).
 
+The bundled Material Symbols Outlined font and icon mappings are
+Copyright 2026 Google LLC and distributed under the
+[Apache License 2.0](custom_components/frame_dashboard/fonts/LICENSE-material-symbols.txt).
+
+The font has been converted from a variable to a static TrueType font.
+See the [source information](custom_components/frame_dashboard/fonts/MaterialSymbolsOutlined.source.txt)
+for the upstream revision and conversion settings.
+
+To regenerate the bundled Material Symbols assets, run:
+
+    uv run --script tools/update_material_symbols.py
+
 Third-party Python dependencies are subject to their own licenses.
 
 ### Example artwork
