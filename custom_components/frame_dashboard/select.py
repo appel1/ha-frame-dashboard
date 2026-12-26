@@ -5,6 +5,7 @@ from typing import ClassVar
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .entity import FrameDashboardEntity
@@ -26,6 +27,8 @@ async def async_setup_entry(
 class ImageModeSelect(FrameDashboardEntity, SelectEntity):
     """Select the image rotation strategy."""
 
+    _attr_entity_category = EntityCategory.CONFIG
+
     _attr_options: ClassVar[list[str]] = [
         "fixed", "random", "sequential",
     ]
@@ -43,6 +46,8 @@ class ImageModeSelect(FrameDashboardEntity, SelectEntity):
 
 class BackgroundSelect(FrameDashboardEntity, SelectEntity):
     """Select a specific background image."""
+
+    _attr_entity_category = EntityCategory.CONFIG
 
     _attr_icon = "mdi:image"
 

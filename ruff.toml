@@ -27,4 +27,5 @@ select = [
 "tests/test_scheduler.py" = ["E402"]
 "tests/test_controller.py" = ["E402"]
 "tests/test_sensor.py" = ["E402"]
+"tests/test_entity_categories.py" = ["E402"]
 "tools/preview.py" = ["E402"]

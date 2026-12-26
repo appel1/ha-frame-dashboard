@@ -4,6 +4,7 @@ from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .entity import FrameDashboardEntity
@@ -28,6 +29,8 @@ async def async_setup_entry(
 
 class IntervalEntity(FrameDashboardEntity, NumberEntity):
     """Common interval configuration."""
+
+    _attr_entity_category = EntityCategory.CONFIG
 
     _attr_native_min_value = 1
     _attr_native_step = 1

@@ -9,6 +9,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .controller import DashboardController
@@ -73,6 +74,8 @@ async def async_setup_entry(
 class DashboardStatusSensor(FrameDashboardEntity, SensorEntity):
     """Report the dashboard's operational status."""
 
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_icon = "mdi:monitor-dashboard"
 
@@ -94,6 +97,8 @@ class DashboardStatusSensor(FrameDashboardEntity, SensorEntity):
 
 class DashboardValueSensor(FrameDashboardEntity, SensorEntity):
     """Expose a value from the dashboard controller."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(
         self,

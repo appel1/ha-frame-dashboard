@@ -3,6 +3,7 @@
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .entity import FrameDashboardEntity
@@ -38,6 +39,8 @@ async def async_setup_entry(
 class RefreshImagesButton(FrameDashboardEntity, ButtonEntity):
     """Refresh available background images."""
 
+    _attr_entity_category = EntityCategory.CONFIG
+
     _attr_icon = "mdi:folder-refresh-outline"
 
     async def async_press(self) -> None:
@@ -71,6 +74,8 @@ class NextImageButton(FrameDashboardEntity, ButtonEntity):
 
 class PreviewButton(FrameDashboardEntity, ButtonEntity):
     """Generate a dashboard preview."""
+
+    _attr_entity_category = EntityCategory.CONFIG
 
     _attr_icon = "mdi:image-search-outline"
 
