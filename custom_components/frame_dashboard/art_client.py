@@ -36,6 +36,14 @@ class ArtworkMetadata:
 
 
 @dataclass(frozen=True)
+class PreparedUpload:
+    """Expected identity and inventory before an artwork upload."""
+
+    metadata: ArtworkMetadata
+    existing_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class UploadedArtwork:
     """An uploaded artwork with verified identity metadata."""
 
@@ -172,8 +180,8 @@ class ArtClient:
 
         return metadata.pop()
 
-    def upload(self, image: bytes) -> UploadedArtwork:
-        """Upload and verify a JPEG without selecting it."""
+    def prepare_upload(self, image: bytes) -> PreparedUpload:
+        """Prepare an upload without modifying the TV."""
         self.require_art_mode()
 
         with Image.open(BytesIO(image)) as source:
@@ -182,21 +190,59 @@ class ArtClient:
 
             width, height = source.size
 
-        existing_ids = {
+        existing_ids = tuple(sorted({
             item["content_id"] for item in self.available()
-        }
+        }))
 
-        image_date = datetime.now().strftime(
-            "%Y:%m:%d %H:%M:%S"
-        )
-
-        expected = ArtworkMetadata(
-            image_date=image_date,
+        metadata = ArtworkMetadata(
+            image_date=datetime.now().strftime(
+                "%Y:%m:%d %H:%M:%S"
+            ),
             width=width,
             height=height,
             content_type="mobile",
         )
 
+        return PreparedUpload(
+            metadata=metadata,
+            existing_ids=existing_ids,
+        )
+
+    def verify_upload_context(
+        self,
+        prepared: PreparedUpload,
+        expected: Artwork,
+        expected_metadata: ArtworkMetadata | None = None,
+    ) -> bool:
+        """Check that the prepared upload is still safe to perform."""
+        if self.current() != expected:
+            return False
+
+        inventory = self.available()
+
+        if (
+            expected_metadata is not None
+            and self.metadata_from_inventory(
+                expected.content_id, inventory
+            ) != expected_metadata
+        ):
+            return False
+
+        if {item["content_id"] for item in inventory} != set(
+            prepared.existing_ids
+        ):
+            raise ArtworkVerificationError(
+                "Artwork inventory changed before upload"
+            )
+
+        return self.current() == expected
+
+    def transfer_prepared(
+        self,
+        image: bytes,
+        prepared: PreparedUpload,
+    ) -> str:
+        """Upload artwork and return its unverified content ID."""
         self.require_art_mode()
 
         content_id = self._art.upload(
@@ -204,27 +250,49 @@ class ArtClient:
             matte="none",
             portrait_matte="none",
             file_type="jpg",
-            date=image_date,
+            date=prepared.metadata.image_date,
         )
 
         if (
             not isinstance(content_id, str)
             or not content_id
-            or content_id in existing_ids
+            or content_id in prepared.existing_ids
         ):
             raise ArtworkVerificationError(
                 "TV returned an unexpected artwork ID"
             )
 
-        if self.metadata(content_id) != expected:
+        return content_id
+
+    def verify_prepared_upload(
+        self,
+        content_id: str,
+        prepared: PreparedUpload,
+    ) -> UploadedArtwork:
+        """Verify the identity of previously transferred artwork."""
+        if self.metadata(content_id) != prepared.metadata:
             raise ArtworkVerificationError(
                 f"Could not verify uploaded artwork {content_id}"
             )
 
         return UploadedArtwork(
             content_id=content_id,
-            metadata=expected,
+            metadata=prepared.metadata,
         )
+
+    def upload_prepared(
+        self,
+        image: bytes,
+        prepared: PreparedUpload,
+    ) -> UploadedArtwork:
+        """Upload and verify previously prepared artwork."""
+        content_id = self.transfer_prepared(image, prepared)
+        return self.verify_prepared_upload(content_id, prepared)
+
+    def upload(self, image: bytes) -> UploadedArtwork:
+        """Upload and verify a JPEG without selecting it."""
+        prepared = self.prepare_upload(image)
+        return self.upload_prepared(image, prepared)
 
     def select(self, artwork: Artwork) -> None:
         """Select artwork while Art Mode is active."""

@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import asdict, dataclass, field
+from enum import StrEnum
 from pathlib import Path
 
 from homeassistant.core import HomeAssistant
@@ -12,6 +13,58 @@ from .art_client import Artwork, ArtworkMetadata
 from .const import DOMAIN
 
 STORAGE_VERSION = 1
+MAX_FINISHED_TRANSACTIONS = 10
+
+
+class PublicationPhase(StrEnum):
+    PREPARED = "prepared"
+    UPLOADING = "uploading"
+    UPLOADED = "uploaded"
+    SELECTING = "selecting"
+    COMPLETED = "completed"
+    ABANDONED = "abandoned"
+
+
+@dataclass(frozen=True)
+class PublicationTransaction:
+    """Persistent record of an attempted dashboard publication."""
+
+    transaction_id: str
+    created_at: str
+    image_hash: str
+    expected_metadata: ArtworkMetadata
+    existing_ids: tuple[str, ...]
+    previous_artwork: Artwork
+    phase: PublicationPhase = PublicationPhase.PREPARED
+    content_id: str | None = None
+
+    @property
+    def finished(self) -> bool:
+        return self.phase in {
+            PublicationPhase.COMPLETED,
+            PublicationPhase.ABANDONED,
+        }
+
+    def to_dict(self) -> dict:
+        data = asdict(self)
+        data["phase"] = self.phase.value
+        data["existing_ids"] = list(self.existing_ids)
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "PublicationTransaction":
+        return cls(
+            transaction_id=data["transaction_id"],
+            created_at=data["created_at"],
+            image_hash=data["image_hash"],
+            expected_metadata=ArtworkMetadata(
+                **data["expected_metadata"]
+            ),
+            existing_ids=tuple(data["existing_ids"]),
+            previous_artwork=Artwork(**data["previous_artwork"]),
+            phase=PublicationPhase(data["phase"]),
+            content_id=data.get("content_id"),
+        )
 
 
 @dataclass
@@ -24,6 +77,29 @@ class PublicationState:
     image_metadata: dict[str, ArtworkMetadata] = field(
         default_factory=dict
     )
+
+    transactions: list[PublicationTransaction] = field(
+        default_factory=list
+    )
+
+    def prune_transactions(self) -> None:
+        """Retain recent finished and all unfinished transactions."""
+        finished_ids = [
+            transaction.transaction_id
+            for transaction in self.transactions
+            if transaction.finished
+        ]
+
+        keep_ids = set(
+            finished_ids[-MAX_FINISHED_TRANSACTIONS:]
+        )
+
+        self.transactions = [
+            transaction
+            for transaction in self.transactions
+            if not transaction.finished
+            or transaction.transaction_id in keep_ids
+        ]
 
 
 class PublicationStorage:
@@ -53,6 +129,10 @@ class PublicationStorage:
             active_image=data.get("active_image"),
             active_hash=data.get("active_hash"),
             upload_pending=data.get("upload_pending", False),
+            transactions=[
+                PublicationTransaction.from_dict(transaction)
+                for transaction in data.get("transactions", [])
+            ],
             image_metadata={
                 content_id: ArtworkMetadata(**metadata)
                 for content_id, metadata in
@@ -72,6 +152,10 @@ class PublicationStorage:
             "active_image": state.active_image,
             "active_hash": state.active_hash,
             "upload_pending": state.upload_pending,
+            "transactions": [
+                transaction.to_dict()
+                for transaction in state.transactions
+            ],
             "image_metadata": {
                 content_id: asdict(metadata)
                 for content_id, metadata in

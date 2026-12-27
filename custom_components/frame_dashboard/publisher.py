@@ -2,7 +2,11 @@
 
 import asyncio
 import logging
+from contextlib import AsyncExitStack
+from dataclasses import replace
+from datetime import UTC, datetime
 from hashlib import sha256
+from uuid import uuid4
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -19,7 +23,13 @@ from .art_client import (
     ArtworkVerificationError,
     UploadedArtwork,
 )
-from .storage import PublicationState, PublicationStorage
+from .art_session import ArtSession
+from .storage import (
+    PublicationPhase,
+    PublicationState,
+    PublicationStorage,
+    PublicationTransaction,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,18 +63,21 @@ def _current(
         return artwork, actual == metadata
 
 
-def _upload(
+def _recovery_snapshot(
     host: str,
-    image: bytes,
-    expected: Artwork,
-) -> UploadedArtwork:
+    content_id: str,
+) -> tuple[Artwork, ArtworkMetadata | None]:
+    """Read the identity and current selection without modifying the TV."""
     with ArtClient(host) as client:
-        if client.current() != expected:
-            raise ManualSelectionError(
-                "Current artwork changed before upload"
+        current = client.current()
+        metadata = client.metadata(content_id)
+
+        if client.current() != current:
+            raise ArtworkVerificationError(
+                "Current artwork changed during publication recovery"
             )
 
-        return client.upload(image)
+        return current, metadata
 
 
 def _select(
@@ -172,12 +185,16 @@ class Publisher:
         self._lock = asyncio.Lock()
 
     async def _run(self, function, *args):
-        try:
-            return await self._hass.async_add_executor_job(
-                function,
-                self._host,
-                *args,
+        return await self._async_tv_call(
+            self._hass.async_add_executor_job(
+                function, self._host, *args
             )
+        )
+
+    @staticmethod
+    async def _async_tv_call(awaitable):
+        try:
+            return await awaitable
         except exceptions.UnauthorizedError as err:
             raise HomeAssistantError(
                 "TV rejected Art Mode authorization"
@@ -209,11 +226,253 @@ class Publisher:
 
         return await self._run(_current, metadata)
 
+    @staticmethod
+    def _has_pending_upload(state: PublicationState) -> bool:
+        return state.upload_pending or any(
+            not transaction.finished
+            for transaction in state.transactions
+        )
+
+    @staticmethod
+    def _advance_transaction(
+        state: PublicationState,
+        transaction: PublicationTransaction,
+        phase: PublicationPhase,
+        **changes,
+    ) -> PublicationTransaction:
+        updated = replace(transaction, phase=phase, **changes)
+        state.transactions[state.transactions.index(transaction)] = updated
+        state.prune_transactions()
+        return updated
+
+    async def _async_recover_publication(
+        self, state: PublicationState
+    ) -> None:
+        """Reconcile a persistent transaction without modifying the TV."""
+        pending = [
+            transaction for transaction in state.transactions
+            if not transaction.finished
+        ]
+
+        if len(pending) != 1:
+            return
+
+        transaction = pending[0]
+        phase = transaction.phase
+
+        if phase == PublicationPhase.PREPARED:
+            # UPLOADING must be durably saved before invoking the upload.
+            if transaction.content_id is not None or state.upload_pending:
+                return
+
+            self._advance_transaction(
+                state, transaction, PublicationPhase.ABANDONED
+            )
+            await self._storage.async_save(state)
+            return
+
+        content_id = transaction.content_id
+        expected = transaction.expected_metadata
+
+        # A timestamp alone is not sufficient to claim an unknown upload.
+        if (
+            not isinstance(content_id, str)
+            or not content_id
+            or content_id in transaction.existing_ids
+            or content_id == transaction.previous_artwork.content_id
+            or state.original is None
+            or content_id == state.original.content_id
+        ):
+            return
+
+        if phase == PublicationPhase.UPLOADING:
+            # The upload returned an ID but verification was interrupted.
+            # Do not accept an ID already registered to other artwork.
+            if (
+                content_id in state.owned_images
+                or content_id in state.image_metadata
+            ):
+                return
+
+        elif phase in (
+            PublicationPhase.UPLOADED,
+            PublicationPhase.SELECTING,
+        ):
+            if (
+                content_id not in state.owned_images
+                or state.image_metadata.get(content_id) != expected
+            ):
+                return
+        else:
+            return
+
+        current, actual = await self._run(
+            _recovery_snapshot, content_id
+        )
+
+        if actual is None:
+            # An unverified upload may not be visible in the inventory yet.
+            # An already verified image may simply have been removed.
+            if (
+                phase == PublicationPhase.UPLOADING
+                or current.content_id == content_id
+            ):
+                return
+
+        elif actual != expected:
+            return
+
+        else:
+            state.owned_images.add(content_id)
+            state.image_metadata[content_id] = expected
+
+        if current.content_id == content_id:
+            state.active_image = content_id
+            state.active_hash = transaction.image_hash
+            result = PublicationPhase.COMPLETED
+        else:
+            # Preserve the current selection. The verified image remains
+            # registered for normal cleanup after a later publication.
+            result = PublicationPhase.ABANDONED
+
+        self._advance_transaction(state, transaction, result)
+        state.upload_pending = False
+        await self._storage.async_save(state)
+
+        _LOGGER.info(
+            "Recovered dashboard publication %s: %s",
+            transaction.transaction_id,
+            result.value,
+        )
+
+    @staticmethod
+    def _require_no_pending_upload(state: PublicationState) -> None:
+        if Publisher._has_pending_upload(state):
+            raise HomeAssistantError(
+                "A previous artwork upload has an uncertain outcome. "
+                "Inspect the TV artwork library, then press "
+                "'Acknowledge uncertain upload' under Configuration "
+                "on the Frame Dashboard device page before publishing again."
+            )
+
+    async def _async_upload_transaction(
+        self,
+        state: PublicationState,
+        image: bytes,
+        digest: str,
+        current: Artwork,
+        owned: bool,
+    ) -> tuple[PublicationTransaction, UploadedArtwork]:
+        """Prepare, persist, upload and register verified artwork."""
+        async with AsyncExitStack() as stack:
+            session = await self._async_tv_call(
+                stack.enter_async_context(
+                    ArtSession(self._hass, self._host)
+                )
+            )
+            prepared = await self._async_tv_call(
+                session.run("prepare_upload", image)
+            )
+
+            transaction = PublicationTransaction(
+                transaction_id=uuid4().hex,
+                created_at=datetime.now(UTC).isoformat(),
+                image_hash=digest,
+                expected_metadata=prepared.metadata,
+                existing_ids=prepared.existing_ids,
+                previous_artwork=current,
+            )
+            state.transactions.append(transaction)
+            state.prune_transactions()
+            await self._storage.async_save(state)
+
+            transaction = self._advance_transaction(
+                state, transaction, PublicationPhase.UPLOADING
+            )
+            state.upload_pending = True
+            await self._storage.async_save(state)
+
+            try:
+                unchanged = await self._async_tv_call(
+                    session.run(
+                        "verify_upload_context",
+                        prepared,
+                        current,
+                        state.image_metadata[current.content_id]
+                        if owned else None,
+                    )
+                )
+                if not unchanged:
+                    raise ManualSelectionError(
+                        "Current artwork changed before upload"
+                    )
+            except Exception:
+                # The actual upload has not been invoked.
+                self._advance_transaction(
+                    state, transaction, PublicationPhase.ABANDONED
+                )
+                state.upload_pending = False
+                await self._storage.async_save(state)
+                raise
+
+            content_id = await self._async_tv_call(
+                session.run("transfer_prepared", image, prepared)
+            )
+
+            if (
+                not isinstance(content_id, str)
+                or not content_id
+                or content_id == current.content_id
+                or content_id in state.owned_images
+                or content_id in state.image_metadata
+                or content_id in prepared.existing_ids
+                or (
+                    state.original is not None
+                    and content_id == state.original.content_id
+                )
+            ):
+                raise ArtworkVerificationError(
+                    "TV returned an unexpected artwork ID"
+                )
+
+            # Preserve the returned ID before making another TV request.
+            # It is not owned artwork until metadata verification succeeds.
+            transaction = self._advance_transaction(
+                state,
+                transaction,
+                PublicationPhase.UPLOADING,
+                content_id=content_id,
+            )
+            await self._storage.async_save(state)
+
+            uploaded = await self._async_tv_call(
+                session.run("verify_prepared_upload", content_id, prepared)
+            )
+            if (
+                uploaded.content_id != content_id
+                or uploaded.metadata != prepared.metadata
+            ):
+                raise ArtworkVerificationError(
+                    "TV returned an unexpected artwork identity"
+                )
+
+            state.owned_images.add(content_id)
+            state.image_metadata[content_id] = uploaded.metadata
+            transaction = self._advance_transaction(
+                state,
+                transaction,
+                PublicationPhase.UPLOADED,
+                content_id=content_id,
+            )
+            await self._storage.async_save(state)
+
+            return transaction, uploaded
+
     async def async_has_pending_upload(self) -> bool:
         """Return whether an uncertain artwork upload is pending."""
         async with self._lock:
             state = await self._storage.async_load()
-            return state.upload_pending
+            return self._has_pending_upload(state)
 
     async def async_check_ready(
         self,
@@ -222,13 +481,13 @@ class Publisher:
     ) -> None:
         """Check whether publication is possible without changing the TV."""
         async with self._lock:
-            state = (
-                await self._storage.async_load()
-                if only_if_owned
-                else None
-            )
+            state = await self._storage.async_load()
+            await self._async_recover_publication(state)
+            self._require_no_pending_upload(state)
 
-            _, owned = await self._async_current(state)
+            _, owned = await self._async_current(
+                state if only_if_owned else None
+            )
 
             if only_if_owned and not owned:
                 raise ManualSelectionError(
@@ -244,6 +503,8 @@ class Publisher:
         """Publish a rendered dashboard."""
         async with self._lock:
             state = await self._storage.async_load()
+            await self._async_recover_publication(state)
+            self._require_no_pending_upload(state)
             current, owned = await self._async_current(state)
 
             if only_if_owned and not owned:
@@ -260,14 +521,6 @@ class Publisher:
             ):
                 _LOGGER.debug("Dashboard is unchanged")
                 return
-
-            if state.upload_pending:
-                raise HomeAssistantError(
-                    "A previous artwork upload has an uncertain outcome. "
-                    "Inspect the TV artwork library, then press "
-                    "'Acknowledge uncertain upload' under Configuration "
-                    "on the Frame Dashboard device page before publishing again."
-                )
 
             if not owned:
                 state.original = current
@@ -290,32 +543,14 @@ class Publisher:
                         "Previous uploads could not be safely removed."
                     )
 
-            state.upload_pending = True
-            await self._storage.async_save(state)
-
-            uploaded = await self._run(
-                _upload,
-                image,
-                current,
+            transaction, uploaded = await self._async_upload_transaction(
+                state, image, digest, current, owned
             )
             content_id = uploaded.content_id
 
-            if (
-                not content_id
-                or content_id == current.content_id
-                or content_id in state.owned_images
-                or (
-                    state.original is not None
-                    and content_id == state.original.content_id
-                )
-            ):
-                raise HomeAssistantError(
-                    "TV returned an unexpected artwork ID"
-                )
-
-            state.owned_images.add(content_id)
-            state.image_metadata[content_id] = uploaded.metadata
-            state.upload_pending = False
+            transaction = self._advance_transaction(
+                state, transaction, PublicationPhase.SELECTING
+            )
             await self._storage.async_save(state)
 
             selected = await self._run(
@@ -337,6 +572,10 @@ class Publisher:
 
             state.active_image = content_id
             state.active_hash = digest
+            self._advance_transaction(
+                state, transaction, PublicationPhase.COMPLETED
+            )
+            state.upload_pending = False
 
             await self._storage.async_save(state)
 
@@ -355,9 +594,16 @@ class Publisher:
         async with self._lock:
             state = await self._storage.async_load()
 
-            if not state.upload_pending:
+            if not self._has_pending_upload(state):
                 return
 
+            state.transactions = [
+                transaction if transaction.finished else replace(
+                    transaction, phase=PublicationPhase.ABANDONED
+                )
+                for transaction in state.transactions
+            ]
+            state.prune_transactions()
             state.upload_pending = False
             await self._storage.async_save(state)
 
@@ -367,6 +613,13 @@ class Publisher:
         """Restore the original artwork."""
         async with self._lock:
             state = await self._storage.async_load()
+            await self._async_recover_publication(state)
+
+            if any(not transaction.finished for transaction in state.transactions):
+                raise HomeAssistantError(
+                    "Acknowledge the unfinished publication before restoring artwork"
+                )
+
             current, owned = await self._async_current(state)
 
             if not owned:

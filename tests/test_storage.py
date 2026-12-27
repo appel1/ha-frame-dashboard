@@ -6,7 +6,7 @@ import sys
 import tempfile
 import types
 import unittest
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -23,7 +23,12 @@ package.__path__ = [str(ROOT)]
 sys.modules.setdefault("frame_dashboard", package)
 
 from frame_dashboard.art_client import Artwork, ArtworkMetadata
-from frame_dashboard.storage import PublicationState, PublicationStorage
+from frame_dashboard.storage import (
+    PublicationPhase,
+    PublicationState,
+    PublicationStorage,
+    PublicationTransaction,
+)
 
 
 class StorageTests(unittest.IsolatedAsyncioTestCase):
@@ -183,6 +188,7 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
             "active_image": "MY_F0002",
             "active_hash": "test-hash",
             "upload_pending": False,
+            "transactions": [],
             "image_metadata": {
                 "MY_F0002": asdict(self.metadata),
             },
@@ -221,6 +227,98 @@ class StorageTests(unittest.IsolatedAsyncioTestCase):
         loaded = await self.storage.async_load()
 
         self.assertTrue(loaded.upload_pending)
+
+    def _transaction(self, **changes):
+        transaction = PublicationTransaction(
+            transaction_id="transaction-1",
+            created_at="2026-12-27T14:00:00+00:00",
+            image_hash="test-hash",
+            expected_metadata=self.metadata,
+            existing_ids=("MY_F0001", "MY_F0002"),
+            previous_artwork=self.original,
+        )
+        return replace(transaction, **changes)
+
+    async def test_transaction_roundtrip(self):
+        for phase in PublicationPhase:
+            with self.subTest(phase=phase):
+                transaction = self._transaction(
+                    phase=phase,
+                    content_id="MY_F0003",
+                )
+                state = PublicationState(
+                    transactions=[transaction],
+                )
+
+                await self.storage.async_save(state)
+
+                self.store.async_load.return_value = json.loads(
+                    Path(self.store.path).read_text(
+                        encoding="utf-8"
+                    )
+                )["data"]
+
+                loaded = await self.storage.async_load()
+
+                self.assertEqual(loaded, state)
+
+    async def test_legacy_storage_has_empty_journal(self):
+        self.store.async_load.return_value = {
+            "upload_pending": True,
+        }
+
+        state = await self.storage.async_load()
+
+        self.assertEqual(state.transactions, [])
+        self.assertTrue(state.upload_pending)
+
+    async def test_invalid_transaction_phase_rejects_load(self):
+        data = self._transaction().to_dict()
+        data["phase"] = "unknown"
+
+        self.store.async_load.return_value = {
+            "transactions": [data],
+        }
+
+        with self.assertRaises(ValueError):
+            await self.storage.async_load()
+
+    async def test_prune_transactions(self):
+        pending = self._transaction(
+            transaction_id="pending",
+            phase=PublicationPhase.UPLOADING,
+        )
+
+        finished = [
+            self._transaction(
+                transaction_id=f"finished-{index}",
+                phase=(
+                    PublicationPhase.COMPLETED
+                    if index % 2 == 0
+                    else PublicationPhase.ABANDONED
+                ),
+            )
+            for index in range(15)
+        ]
+
+        state = PublicationState(
+            transactions=[pending, *finished],
+        )
+
+        state.prune_transactions()
+
+        self.assertEqual(
+            state.transactions,
+            [pending, *finished[-10:]],
+        )
+
+    async def test_transactions_are_not_shared_between_states(self):
+        first = PublicationState()
+        second = PublicationState()
+
+        first.transactions.append(self._transaction())
+
+        self.assertEqual(second.transactions, [])
 
     async def test_metadata_is_not_shared_between_states(self):
         first = PublicationState()

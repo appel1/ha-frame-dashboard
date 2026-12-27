@@ -3,6 +3,7 @@
 import sys
 import types
 import unittest
+from dataclasses import replace
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -32,6 +33,7 @@ from frame_dashboard.art_client import (
     Artwork,
     ArtworkMetadata,
     ArtworkVerificationError,
+    PreparedUpload,
     UploadedArtwork,
 )
 from frame_dashboard.publisher import (
@@ -40,10 +42,14 @@ from frame_dashboard.publisher import (
     TVUnavailableError,
     _current,
     _delete,
+    _recovery_snapshot,
     _select,
-    _upload,
 )
-from frame_dashboard.storage import PublicationState
+from frame_dashboard.storage import (
+    PublicationPhase,
+    PublicationState,
+    PublicationTransaction,
+)
 
 
 class PublisherTests(unittest.IsolatedAsyncioTestCase):
@@ -71,6 +77,47 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.run = self.hass.async_add_executor_job
+
+        patcher = patch("frame_dashboard.publisher.ArtSession")
+        self.addCleanup(patcher.stop)
+        self.session = patcher.start().return_value.__aenter__.return_value
+
+    def mock_publication(
+        self, current, uploaded, *following, verification_error=None
+    ):
+        self.run.side_effect = [current, *following]
+        self.prepared = PreparedUpload(
+            self.metadata,
+            tuple(sorted({current[0].content_id, *self.state.owned_images})),
+        )
+        operations = [self.prepared, True]
+        if isinstance(uploaded, BaseException):
+            operations.append(uploaded)
+        else:
+            operations.extend((
+                uploaded.content_id,
+                verification_error if verification_error is not None else uploaded,
+            ))
+        self.session.run.side_effect = operations
+
+    def pending_transaction(self, phase, *, content_id=None, registered=False):
+        self.state.original = self.original
+        self.state.upload_pending = phase != PublicationPhase.PREPARED
+        transaction = PublicationTransaction(
+            transaction_id="test-transaction",
+            created_at="2026-12-27T14:00:00+00:00",
+            image_hash=sha256(b"dashboard").hexdigest(),
+            expected_metadata=self.metadata,
+            existing_ids=(self.original.content_id,),
+            previous_artwork=self.original,
+            phase=phase,
+            content_id=content_id,
+        )
+        self.state.transactions = [transaction]
+        if registered:
+            self.state.owned_images.add(content_id)
+            self.state.image_metadata[content_id] = self.metadata
+        return transaction
 
     async def test_readiness_check_handles_offline_tv(self):
         self.run.side_effect = OSError("Connection refused")
@@ -126,11 +173,19 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(raised.exception, error)
 
     async def test_storage_failure_stops_publication(self):
-        for failed_save, expected_operations in (
-            (1, [_current]),
-            (2, [_current]),
-            (3, [_current, _upload]),
-            (4, [_current, _upload, _select]),
+        prepare = ["prepare_upload"]
+        upload = [
+            *prepare, "verify_upload_context", "transfer_prepared"
+        ]
+        verified = [*upload, "verify_prepared_upload"]
+        for failed_save, expected_executor, expected_session in (
+            (1, [_current], []),
+            (2, [_current], prepare),
+            (3, [_current], prepare),
+            (4, [_current], upload),
+            (5, [_current], verified),
+            (6, [_current], verified),
+            (7, [_current, _select], verified),
         ):
             with self.subTest(failed_save=failed_save):
                 self.state = PublicationState()
@@ -142,14 +197,15 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
                 ]
 
                 self.run.reset_mock()
-                self.run.side_effect = [
+                self.session.run.reset_mock()
+                self.mock_publication(
                     (self.original, False),
                     UploadedArtwork(
                         self.dashboard.content_id,
                         self.metadata,
                     ),
                     self.dashboard,
-                ]
+                )
 
                 with self.assertRaisesRegex(
                     HomeAssistantError,
@@ -158,25 +214,30 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
                     await self.publisher.async_publish(b"dashboard")
 
                 self.assertEqual(
-                    [
-                        call.args[0]
-                        for call in self.run.await_args_list
-                    ],
-                    expected_operations,
+                    [call.args[0] for call in self.run.await_args_list],
+                    expected_executor,
+                )
+                self.assertEqual(
+                    [call.args[0] for call in self.session.run.await_args_list],
+                    expected_session,
                 )
 
     async def test_failed_selection_preserves_uploaded_image(self):
-        self.run.side_effect = [
+        self.mock_publication(
             (self.original, False),
             UploadedArtwork(self.dashboard.content_id, self.metadata),
             exceptions.ConnectionFailure("Connection lost"),
-        ]
+        )
 
         with self.assertRaises(TVUnavailableError):
             await self.publisher.async_publish(b"dashboard")
 
-        self.assertEqual(self.run.await_count, 3)
+        self.assertEqual(self.run.await_count, 2)
         self.assertIsNone(self.state.active_image)
+        self.assertTrue(self.state.upload_pending)
+        self.assertEqual(
+            self.state.transactions[-1].phase, PublicationPhase.SELECTING
+        )
         self.assertEqual(
             self.state.owned_images,
             {self.dashboard.content_id},
@@ -191,12 +252,12 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
             self.dashboard.content_id
         ] = self.metadata
 
-        self.run.side_effect = [
+        self.mock_publication(
             (self.dashboard, True),
             UploadedArtwork(self.new_dashboard.content_id, self.metadata),
             self.new_dashboard,
             exceptions.ConnectionFailure("Connection lost"),
-        ]
+        )
 
         with self.assertLogs("frame_dashboard.publisher", level="WARNING"):
             await self.publisher.async_publish(b"updated dashboard")
@@ -438,11 +499,11 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
             state.owned_images.discard("MY_F0005")
             state.image_metadata.pop("MY_F0005", None)
 
-        self.run.side_effect = [
+        self.mock_publication(
             (self.dashboard, True),
             UploadedArtwork("MY_F0006", self.metadata),
             Artwork("MY_F0006"),
-        ]
+        )
 
         with patch.object(
             self.publisher,
@@ -459,14 +520,14 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
             f"LEGACY_{i}" for i in range(10)
         )
 
-        self.run.side_effect = [
+        self.mock_publication(
             (self.original, False),
             UploadedArtwork(
                 self.dashboard.content_id,
                 self.metadata,
             ),
             self.dashboard,
-        ]
+        )
 
         await self.publisher.async_publish(b"dashboard")
 
@@ -483,14 +544,14 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         ):
             await self.publisher.async_publish(b"dashboard")
 
-        self.run.assert_awaited_once()
+        self.run.assert_not_awaited()
         self.storage.async_save.assert_not_awaited()
 
     async def test_upload_failure_preserves_pending_flag(self):
-        self.run.side_effect = [
+        self.mock_publication(
             (self.original, False),
             OSError("Connection lost"),
-        ]
+        )
 
         with self.assertRaises(TVUnavailableError):
             await self.publisher.async_publish(b"dashboard")
@@ -498,25 +559,30 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.state.upload_pending)
 
     async def test_verification_failure_preserves_pending_flag(self):
-        self.run.side_effect = [
+        self.mock_publication(
             (self.original, False),
-            ArtworkVerificationError("Metadata mismatch"),
-        ]
+            UploadedArtwork(self.dashboard.content_id, self.metadata),
+            verification_error=ArtworkVerificationError("Metadata mismatch"),
+        )
 
         with self.assertRaises(ArtworkVerificationError):
             await self.publisher.async_publish(b"dashboard")
 
         self.assertTrue(self.state.upload_pending)
+        transaction = self.state.transactions[-1]
+        self.assertEqual(transaction.phase, PublicationPhase.UPLOADING)
+        self.assertEqual(transaction.content_id, self.dashboard.content_id)
+        self.assertFalse(self.state.owned_images)
 
     async def test_successful_upload_clears_pending_flag(self):
-        self.run.side_effect = [
+        self.mock_publication(
             (self.original, False),
             UploadedArtwork(
                 self.dashboard.content_id,
                 self.metadata,
             ),
             self.dashboard,
-        ]
+        )
 
         await self.publisher.async_publish(b"dashboard")
 
@@ -527,29 +593,324 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_pending_flag_is_saved_before_upload(self):
-        saved_flags = []
+        saved = []
 
         async def save(state):
-            saved_flags.append(state.upload_pending)
+            if state.transactions:
+                saved.append((
+                    state.transactions[-1].phase, state.upload_pending
+                ))
 
         self.storage.async_save.side_effect = save
+        self.run.return_value = (self.original, False)
 
-        async def execute(function, host, *args):
-            if function is _current:
-                return self.original, False
-
-            if function is _upload:
-                self.assertTrue(saved_flags[-1])
+        async def execute(operation, *args):
+            if operation == "prepare_upload":
+                return PreparedUpload(
+                    self.metadata, (self.original.content_id,)
+                )
+            if operation == "verify_upload_context":
+                return True
+            if operation == "transfer_prepared":
+                self.assertEqual(
+                    saved,
+                    [
+                        (PublicationPhase.PREPARED, False),
+                        (PublicationPhase.UPLOADING, True),
+                    ],
+                )
                 raise OSError("Connection lost")
 
-            self.fail("Unexpected executor operation")
+            self.fail("Unexpected session operation")
 
-        self.run.side_effect = execute
+        self.session.run.side_effect = execute
 
         with self.assertRaises(TVUnavailableError):
             await self.publisher.async_publish(b"dashboard")
 
-        self.assertTrue(saved_flags[-1])
+        self.assertTrue(self.state.upload_pending)
+        self.assertEqual(
+            self.state.transactions[-1].phase, PublicationPhase.UPLOADING
+        )
+
+    async def test_preparation_failure_does_not_lock_upload(self):
+        self.run.return_value = (self.original, False)
+        self.session.run.side_effect = OSError("Connection lost")
+
+        with self.assertRaises(TVUnavailableError):
+            await self.publisher.async_publish(b"dashboard")
+
+        self.assertFalse(self.state.upload_pending)
+        self.assertEqual(self.state.transactions, [])
+        self.session.run.assert_awaited_once_with(
+            "prepare_upload", b"dashboard"
+        )
+
+    async def test_changed_context_abandons_before_upload(self):
+        self.run.return_value = (self.original, False)
+        self.session.run.side_effect = [
+            PreparedUpload(
+                self.metadata, (self.original.content_id,)
+            ),
+            False,
+        ]
+
+        with self.assertRaises(ManualSelectionError):
+            await self.publisher.async_publish(b"dashboard")
+
+        self.assertFalse(await self.publisher.async_has_pending_upload())
+        self.assertEqual(
+            self.state.transactions[-1].phase, PublicationPhase.ABANDONED
+        )
+        self.assertEqual(
+            [call.args[0] for call in self.session.run.await_args_list],
+            ["prepare_upload", "verify_upload_context"],
+        )
+
+    async def test_recover_prepared_transaction(self):
+        self.pending_transaction(PublicationPhase.PREPARED)
+        self.run.return_value = (self.original, False)
+
+        await self.publisher.async_check_ready()
+
+        self.assertEqual(
+            self.state.transactions[0].phase, PublicationPhase.ABANDONED
+        )
+        self.assertFalse(await self.publisher.async_has_pending_upload())
+        self.run.assert_awaited_once_with(_current, "test-tv", None)
+        self.session.run.assert_not_awaited()
+
+    async def test_legacy_pending_blocks_preflight(self):
+        self.state.upload_pending = True
+
+        with self.assertRaisesRegex(HomeAssistantError, "uncertain outcome"):
+            await self.publisher.async_check_ready(only_if_owned=True)
+
+        self.run.assert_not_awaited()
+        self.storage.async_save.assert_not_awaited()
+
+    async def test_unknown_upload_id_remains_pending(self):
+        transaction = self.pending_transaction(PublicationPhase.UPLOADING)
+
+        with self.assertRaisesRegex(HomeAssistantError, "uncertain outcome"):
+            await self.publisher.async_check_ready()
+
+        self.assertEqual(self.state.transactions, [transaction])
+        self.assertTrue(await self.publisher.async_has_pending_upload())
+        self.run.assert_not_awaited()
+        self.storage.async_save.assert_not_awaited()
+        self.session.run.assert_not_awaited()
+
+    async def test_recover_returned_id_before_ownership_check(self):
+        transaction = self.pending_transaction(
+            PublicationPhase.UPLOADING, content_id=self.dashboard.content_id
+        )
+        self.run.side_effect = [
+            (self.dashboard, self.metadata),
+            (self.dashboard, True),
+        ]
+
+        await self.publisher.async_check_ready(only_if_owned=True)
+
+        self.assertEqual(
+            self.state.transactions[0].phase, PublicationPhase.COMPLETED
+        )
+        self.assertEqual(
+            self.state.image_metadata, {self.dashboard.content_id: self.metadata}
+        )
+        self.assertEqual(self.state.owned_images, {self.dashboard.content_id})
+        self.assertEqual(self.state.active_image, self.dashboard.content_id)
+        self.assertEqual(self.state.active_hash, transaction.image_hash)
+        self.assertFalse(self.state.upload_pending)
+        self.assertEqual(
+            [call.args[0] for call in self.run.await_args_list],
+            [_recovery_snapshot, _current],
+        )
+        self.session.run.assert_not_awaited()
+
+    async def test_recover_unselected_returned_id(self):
+        self.pending_transaction(
+            PublicationPhase.UPLOADING, content_id=self.dashboard.content_id
+        )
+        self.run.side_effect = [
+            (self.original, self.metadata),
+            (self.original, False),
+        ]
+
+        await self.publisher.async_check_ready()
+
+        self.assertEqual(
+            self.state.transactions[0].phase, PublicationPhase.ABANDONED
+        )
+        self.assertEqual(self.state.owned_images, {self.dashboard.content_id})
+        self.assertFalse(self.state.upload_pending)
+        self.assertIsNone(self.state.active_image)
+        self.session.run.assert_not_awaited()
+
+    async def test_returned_id_with_missing_metadata_stays_pending(self):
+        transaction = self.pending_transaction(
+            PublicationPhase.UPLOADING, content_id=self.dashboard.content_id
+        )
+        self.run.return_value = (self.original, None)
+
+        with self.assertRaisesRegex(HomeAssistantError, "uncertain outcome"):
+            await self.publisher.async_check_ready()
+
+        self.assertEqual(self.state.transactions, [transaction])
+        self.assertTrue(self.state.upload_pending)
+        self.assertFalse(self.state.owned_images)
+        self.storage.async_save.assert_not_awaited()
+
+    async def test_returned_id_with_changed_metadata_stays_pending(self):
+        transaction = self.pending_transaction(
+            PublicationPhase.UPLOADING, content_id=self.dashboard.content_id
+        )
+        self.run.return_value = (
+            self.dashboard, replace(self.metadata, image_date="different")
+        )
+
+        with self.assertRaisesRegex(HomeAssistantError, "uncertain outcome"):
+            await self.publisher.async_check_ready()
+
+        self.assertEqual(self.state.transactions, [transaction])
+        self.assertTrue(self.state.upload_pending)
+        self.assertFalse(self.state.owned_images)
+        self.storage.async_save.assert_not_awaited()
+
+    async def test_recovery_preserves_manual_selection(self):
+        self.pending_transaction(
+            PublicationPhase.UPLOADED,
+            content_id=self.dashboard.content_id,
+            registered=True,
+        )
+        other = Artwork("OTHER")
+        self.run.side_effect = [
+            (other, self.metadata),
+            (other, False),
+        ]
+
+        with self.assertRaises(ManualSelectionError):
+            await self.publisher.async_check_ready(only_if_owned=True)
+
+        self.assertEqual(
+            self.state.transactions[0].phase, PublicationPhase.ABANDONED
+        )
+        self.assertFalse(self.state.upload_pending)
+        self.assertEqual(self.state.owned_images, {self.dashboard.content_id})
+        self.assertIsNone(self.state.active_image)
+        self.assertEqual(
+            [call.args[0] for call in self.run.await_args_list],
+            [_recovery_snapshot, _current],
+        )
+        self.session.run.assert_not_awaited()
+
+    async def test_recover_selection_without_reuploading(self):
+        self.pending_transaction(
+            PublicationPhase.SELECTING,
+            content_id=self.dashboard.content_id,
+            registered=True,
+        )
+        self.run.side_effect = [
+            (self.dashboard, self.metadata),
+            (self.dashboard, True),
+        ]
+
+        await self.publisher.async_publish(
+            b"dashboard", only_if_owned=True
+        )
+
+        self.assertEqual(
+            self.state.transactions[0].phase, PublicationPhase.COMPLETED
+        )
+        self.assertFalse(self.state.upload_pending)
+        self.assertEqual(
+            [call.args[0] for call in self.run.await_args_list],
+            [_recovery_snapshot, _current],
+        )
+        self.session.run.assert_not_awaited()
+
+    async def test_recover_verified_image_removed_from_tv(self):
+        self.pending_transaction(
+            PublicationPhase.SELECTING,
+            content_id=self.dashboard.content_id,
+            registered=True,
+        )
+        self.run.side_effect = [
+            (self.original, None),
+            (self.original, False),
+        ]
+
+        await self.publisher.async_check_ready()
+
+        self.assertEqual(
+            self.state.transactions[0].phase, PublicationPhase.ABANDONED
+        )
+        self.assertFalse(self.state.upload_pending)
+        self.session.run.assert_not_awaited()
+
+    async def test_restore_recovers_verified_selection_first(self):
+        self.pending_transaction(
+            PublicationPhase.SELECTING,
+            content_id=self.dashboard.content_id,
+            registered=True,
+        )
+        self.run.side_effect = [
+            (self.dashboard, self.metadata),
+            (self.dashboard, True),
+            self.original,
+            None,
+        ]
+
+        await self.publisher.async_restore()
+
+        self.assertFalse(self.state.upload_pending)
+        self.assertIsNone(self.state.active_image)
+        self.assertIsNone(self.state.original)
+        self.assertFalse(self.state.owned_images)
+        self.assertEqual(
+            [call.args[0] for call in self.run.await_args_list],
+            [_recovery_snapshot, _current, _select, _delete],
+        )
+
+    async def test_recovery_connection_failure_keeps_transaction(self):
+        transaction = self.pending_transaction(
+            PublicationPhase.SELECTING,
+            content_id=self.dashboard.content_id,
+            registered=True,
+        )
+        self.run.side_effect = OSError("TV offline")
+
+        with self.assertRaises(TVUnavailableError):
+            await self.publisher.async_check_ready()
+
+        self.assertEqual(self.state.transactions, [transaction])
+        self.assertTrue(self.state.upload_pending)
+        self.storage.async_save.assert_not_awaited()
+
+    async def test_recovery_rejects_existing_id(self):
+        transaction = self.pending_transaction(
+            PublicationPhase.UPLOADING, content_id=self.original.content_id
+        )
+
+        with self.assertRaisesRegex(HomeAssistantError, "uncertain outcome"):
+            await self.publisher.async_check_ready()
+
+        self.assertEqual(self.state.transactions, [transaction])
+        self.run.assert_not_awaited()
+        self.storage.async_save.assert_not_awaited()
+
+    async def test_multiple_unfinished_transactions_remain_pending(self):
+        transaction = self.pending_transaction(PublicationPhase.PREPARED)
+        self.state.transactions.append(
+            replace(transaction, transaction_id="second")
+        )
+
+        with self.assertRaisesRegex(HomeAssistantError, "uncertain outcome"):
+            await self.publisher.async_check_ready()
+
+        self.assertTrue(await self.publisher.async_has_pending_upload())
+        self.run.assert_not_awaited()
+        self.storage.async_save.assert_not_awaited()
 
     async def test_acknowledge_pending_upload(self):
         self.state.upload_pending = True
@@ -582,6 +943,28 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         self.storage.async_save.assert_awaited_once()
         self.run.assert_not_awaited()
 
+    async def test_acknowledge_unfinished_transaction_preserves_ownership(self):
+        self.mock_publication(
+            (self.original, False),
+            UploadedArtwork(self.dashboard.content_id, self.metadata),
+            OSError("Connection lost"),
+        )
+
+        with self.assertRaises(TVUnavailableError):
+            await self.publisher.async_publish(b"dashboard")
+
+        self.assertTrue(await self.publisher.async_has_pending_upload())
+        await self.publisher.async_acknowledge_pending_upload()
+
+        self.assertFalse(await self.publisher.async_has_pending_upload())
+        self.assertEqual(
+            self.state.transactions[-1].phase, PublicationPhase.ABANDONED
+        )
+        self.assertEqual(
+            self.state.image_metadata,
+            {self.dashboard.content_id: self.metadata},
+        )
+
     async def test_acknowledge_without_pending_upload_is_noop(self):
         await self.publisher.async_acknowledge_pending_upload()
 
@@ -591,13 +974,44 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
     async def test_initial_publication(self):
         image = b"first dashboard"
 
-        self.run.side_effect = [
+        self.mock_publication(
             (self.original, False),
             UploadedArtwork(self.dashboard.content_id, self.metadata),
             self.dashboard,
-        ]
+        )
+
+        phases = []
+        returned_ids = []
+        owned_at_save = []
+
+        async def save(state):
+            if state.transactions:
+                phases.append(state.transactions[-1].phase)
+                returned_ids.append(state.transactions[-1].content_id)
+                owned_at_save.append(set(state.owned_images))
+
+        self.storage.async_save.side_effect = save
 
         await self.publisher.async_publish(image)
+
+        self.assertEqual(phases, [
+            PublicationPhase.PREPARED,
+            PublicationPhase.UPLOADING,
+            PublicationPhase.UPLOADING,
+            PublicationPhase.UPLOADED,
+            PublicationPhase.SELECTING,
+            PublicationPhase.COMPLETED,
+        ])
+        self.assertEqual(returned_ids[:3], [
+            None, None, self.dashboard.content_id
+        ])
+        self.assertEqual(owned_at_save[:3], [set(), set(), set()])
+        self.assertEqual(owned_at_save[3], {self.dashboard.content_id})
+        self.assertFalse(self.state.upload_pending)
+        transaction = self.state.transactions[-1]
+        self.assertEqual(transaction.content_id, self.dashboard.content_id)
+        self.assertEqual(transaction.image_hash, sha256(image).hexdigest())
+        self.assertEqual(transaction.expected_metadata, self.metadata)
 
         self.assertEqual(self.state.original, self.original)
         self.assertEqual(
@@ -624,12 +1038,12 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
             self.dashboard.content_id
         ] = self.metadata
 
-        self.run.side_effect = [
+        self.mock_publication(
             (self.dashboard, True),
             UploadedArtwork(self.new_dashboard.content_id, self.metadata),
             self.new_dashboard,
             None,
-        ]
+        )
 
         await self.publisher.async_publish(
             b"updated dashboard",
@@ -641,27 +1055,27 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
             self.state.owned_images,
             {self.new_dashboard.content_id},
         )
-        self.assertEqual(self.run.await_count, 4)
+        self.assertEqual(self.run.await_count, 3)
 
     async def test_cleanup_leaves_legacy_artwork_on_tv(self):
         self.state.original = self.original
         self.state.active_image = self.dashboard.content_id
         self.state.owned_images.add(self.dashboard.content_id)
 
-        self.run.side_effect = [
+        self.mock_publication(
             (self.dashboard, False),
             UploadedArtwork(
                 self.new_dashboard.content_id,
                 self.metadata,
             ),
             self.new_dashboard,
-        ]
+        )
 
         await self.publisher.async_publish(
             b"updated dashboard",
         )
 
-        self.assertEqual(self.run.await_count, 3)
+        self.assertEqual(self.run.await_count, 2)
         self.assertIn(
             self.dashboard.content_id,
             self.state.owned_images,
@@ -683,7 +1097,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
             self.dashboard.content_id
         ] = self.metadata
 
-        self.run.side_effect = [
+        self.mock_publication(
             (self.dashboard, True),
             UploadedArtwork(
                 self.new_dashboard.content_id,
@@ -691,7 +1105,7 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
             ),
             self.new_dashboard,
             None,
-        ]
+        )
 
         await self.publisher.async_publish(b"updated dashboard")
 
@@ -701,15 +1115,16 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_verification_failure_prevents_selection(self):
-        self.run.side_effect = [
+        self.mock_publication(
             (self.original, False),
-            ArtworkVerificationError("Metadata mismatch"),
-        ]
+            UploadedArtwork(self.dashboard.content_id, self.metadata),
+            verification_error=ArtworkVerificationError("Metadata mismatch"),
+        )
 
         with self.assertRaises(ArtworkVerificationError):
             await self.publisher.async_publish(b"dashboard")
 
-        self.assertEqual(self.run.await_count, 2)
+        self.assertEqual(self.run.await_count, 1)
         self.assertFalse(self.state.owned_images)
         self.assertFalse(self.state.image_metadata)
         self.assertIsNone(self.state.active_image)
@@ -752,17 +1167,17 @@ class PublisherTests(unittest.IsolatedAsyncioTestCase):
         self.storage.async_save.assert_not_awaited()
 
     async def test_failed_upload_does_not_select_image(self):
-        self.run.side_effect = [
+        self.mock_publication(
             (self.original, False),
             OSError("Simulated connection failure"),
-        ]
+        )
 
         with self.assertRaises(TVUnavailableError):
             await self.publisher.async_publish(
                 b"dashboard"
             )
 
-        self.assertEqual(self.run.await_count, 2)
+        self.assertEqual(self.run.await_count, 1)
         self.assertIsNone(self.state.active_image)
         self.assertFalse(self.state.owned_images)
 
@@ -781,6 +1196,51 @@ class ArtClientTests(unittest.TestCase):
         buffer = BytesIO()
         Image.new("RGB", (384, 216)).save(buffer, format="JPEG")
         return buffer.getvalue()
+
+    def test_transfer_returns_id_before_metadata_verification(self):
+        self.prepare_upload()
+        image = self.jpeg()
+
+        with ArtClient("test-tv") as client:
+            prepared = client.prepare_upload(image)
+            content_id = client.transfer_prepared(image, prepared)
+
+            self.assertEqual(content_id, "MY_F0001")
+            self.assertEqual(self.art.available.call_count, 1)
+            uploaded = client.verify_prepared_upload(content_id, prepared)
+
+        self.assertEqual(uploaded.metadata, prepared.metadata)
+        self.assertEqual(self.art.available.call_count, 2)
+
+    def test_upload_context_rejects_manual_selection(self):
+        self.art.get_current.return_value = {"content_id": "OTHER"}
+        self.art.available.return_value = []
+
+        with ArtClient("test-tv") as client:
+            prepared = client.prepare_upload(self.jpeg())
+            self.assertFalse(
+                client.verify_upload_context(prepared, Artwork("EXPECTED"))
+            )
+
+        self.art.upload.assert_not_called()
+
+    def test_upload_context_rejects_inventory_change(self):
+        self.art.get_current.return_value = {"content_id": "ORIGINAL"}
+        self.art.available.side_effect = [
+            [],
+            [{"content_id": "NEW"}],
+        ]
+
+        with (
+            ArtClient("test-tv") as client,
+            self.assertRaisesRegex(
+                ArtworkVerificationError, "inventory changed"
+            ),
+        ):
+            prepared = client.prepare_upload(self.jpeg())
+            client.verify_upload_context(prepared, Artwork("ORIGINAL"))
+
+        self.art.upload.assert_not_called()
 
     def prepare_upload(self, existing=None, changes=None):
         self.art.upload.return_value = "MY_F0001"
@@ -842,6 +1302,68 @@ class ArtClientTests(unittest.TestCase):
             uploaded = client.upload(self.jpeg())
 
         self.assertEqual(uploaded.content_id, "MY_F0001")
+
+    def test_prepare_upload_does_not_modify_tv(self):
+        self.art.available.return_value = [
+            {"content_id": "MY_F0002"},
+            {"content_id": "MY_F0001"},
+            {"content_id": "MY_F0002"},
+        ]
+
+        with ArtClient("test-tv") as client:
+            prepared = client.prepare_upload(self.jpeg())
+
+        self.assertEqual(
+            prepared.existing_ids,
+            ("MY_F0001", "MY_F0002"),
+        )
+        self.assertEqual(prepared.metadata.width, 384)
+        self.assertEqual(prepared.metadata.height, 216)
+        self.assertEqual(prepared.metadata.content_type, "mobile")
+
+        self.art.upload.assert_not_called()
+        self.art.select_image.assert_not_called()
+        self.art.delete.assert_not_called()
+
+    def test_prepare_upload_rejects_non_jpeg(self):
+        buffer = BytesIO()
+        Image.new("RGB", (384, 216)).save(buffer, format="PNG")
+
+        with (
+            ArtClient("test-tv") as client,
+            self.assertRaisesRegex(ValueError, "Expected a JPEG"),
+        ):
+            client.prepare_upload(buffer.getvalue())
+
+        self.art.upload.assert_not_called()
+
+    def test_prepared_upload_preserves_metadata(self):
+        self.prepare_upload()
+        image = self.jpeg()
+
+        with ArtClient("test-tv") as client:
+            prepared = client.prepare_upload(image)
+            uploaded = client.upload_prepared(image, prepared)
+
+        self.assertEqual(uploaded.metadata, prepared.metadata)
+        self.assertEqual(
+            self.art.upload.call_args.kwargs["date"],
+            prepared.metadata.image_date,
+        )
+        self.assertEqual(self.art.available.call_count, 2)
+
+    def test_prepared_upload_rechecks_art_mode(self):
+        self.prepare_upload()
+        image = self.jpeg()
+
+        with ArtClient("test-tv") as client:
+            prepared = client.prepare_upload(image)
+            self.art.get_artmode.return_value = "off"
+
+            with self.assertRaises(ArtModeError):
+                client.upload_prepared(image, prepared)
+
+        self.art.upload.assert_not_called()
 
     def test_verified_upload(self):
         self.prepare_upload()
@@ -1103,6 +1625,26 @@ class ArtworkSelectionTests(unittest.TestCase):
             self.metadata,
         )
 
+    def test_recovery_snapshot_does_not_modify_tv(self):
+        self.client.metadata.return_value = self.metadata
+
+        result = _recovery_snapshot("test-tv", self.target.content_id)
+
+        self.assertEqual(result, (self.current, self.metadata))
+        self.client.metadata.assert_called_once_with(self.target.content_id)
+        self.client.select.assert_not_called()
+        self.client.delete.assert_not_called()
+
+    def test_recovery_snapshot_rejects_changed_selection(self):
+        self.client.metadata.return_value = self.metadata
+        self.client.current.side_effect = [self.current, self.target]
+
+        with self.assertRaises(ArtworkVerificationError):
+            _recovery_snapshot("test-tv", self.target.content_id)
+
+        self.client.select.assert_not_called()
+        self.client.delete.assert_not_called()
+
     def test_verified_selection(self):
         self.client.current.side_effect = [
             self.current,
@@ -1113,14 +1655,6 @@ class ArtworkSelectionTests(unittest.TestCase):
         self.assertEqual(self.select(), self.target)
         self.client.available.assert_called_once_with()
         self.client.select.assert_called_once_with(self.target)
-
-    def test_manual_selection_before_upload(self):
-        self.client.current.return_value = Artwork("OTHER")
-
-        with self.assertRaises(ManualSelectionError):
-            _upload("test-tv", b"dashboard", self.current)
-
-        self.client.upload.assert_not_called()
 
     def test_manual_selection_before_select(self):
         self.client.current.return_value = Artwork("OTHER")
